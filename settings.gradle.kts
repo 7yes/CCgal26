@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "mGalery"
-include(":app")
+rootProject.name = "Veil"
+include(":app", ":domain", ":data")
  

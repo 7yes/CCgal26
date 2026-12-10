@@ -1,47 +1,29 @@
 package com.syes.mgalery
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.syes.mgalery.ui.theme.MGaleryTheme
+import androidx.activity.viewModels
+import androidx.compose.ui.res.stringResource
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import com.syes.mgalery.core.ui.setVeilContent
+import com.syes.mgalery.designsystem.component.VeilPlaceholder
+import dagger.hilt.android.AndroidEntryPoint
 
-class MainActivity : ComponentActivity() {
+/** Veil gallery entry point. `FragmentActivity` because BiometricPrompt (M4) requires it. */
+@AndroidEntryPoint
+class MainActivity : FragmentActivity() {
+
+    private val shellViewModel: AppShellViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MGaleryTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
-            }
+        splash.setKeepOnScreenCondition { shellViewModel.settings.value == null }
+        setVeilContent(shellViewModel) {
+            VeilPlaceholder(
+                title = stringResource(R.string.app_name),
+                subtitle = stringResource(R.string.placeholder_gallery_subtitle),
+            )
         }
-    }
-}
-
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    MGaleryTheme {
-        Greeting("Android")
     }
 }

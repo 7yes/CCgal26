@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MGalery" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Veil" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Launch theme for Veil: brand splash, then Theme.Veil. -->
+    <style name="Theme.Veil.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/veil_indigo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Veil</item>
+    </style>
+
+    <!-- Launch theme for Veil Keys: same brand, keyhole mark. -->
+    <style name="Theme.VeilKeys.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/veil_indigo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_keys_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Veil</item>
+    </style>
 </resources>

@@ -1,3 +1,6 @@
 <resources>
-    <string name="app_name">mGalery</string>
+    <string name="app_name">Veil</string>
+    <string name="keys_app_name">Veil Keys</string>
+    <string name="placeholder_gallery_subtitle">Your private gallery is getting ready.</string>
+    <string name="placeholder_keys_subtitle">Choose which private tags Veil can reveal.</string>
 </resources>
