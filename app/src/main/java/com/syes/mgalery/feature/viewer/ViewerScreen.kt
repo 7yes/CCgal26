@@ -1,0 +1,243 @@
+package com.syes.mgalery.feature.viewer
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import com.syes.mgalery.R
+import com.syes.mgalery.core.mvi.CollectEffects
+import com.syes.mgalery.core.paging.isLoadedEmpty
+import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.feature.viewer.ViewerContract.Effect
+import com.syes.mgalery.feature.viewer.ViewerContract.Intent
+import com.syes.mgalery.feature.viewer.ViewerContract.State
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+
+private val ScrimColor = Color.Black.copy(alpha = 0.45f)
+
+@Composable
+fun ViewerRoute(
+    filter: MediaFilter,
+    mediaId: Long,
+    onBack: () -> Unit,
+    onOpenDetails: (Long) -> Unit,
+    viewModel: ViewerViewModel =
+        hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> { it.create(filter, mediaId) },
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos = viewModel.photos.collectAsLazyPagingItems()
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is Effect.OpenDetails -> onOpenDetails(effect.mediaId)
+            Effect.Close -> onBack()
+        }
+    }
+    val emptied = photos.isLoadedEmpty
+    LaunchedEffect(emptied) {
+        if (emptied) viewModel.onIntent(Intent.ListEmptied)
+    }
+    ImmersiveSystemBars(visible = state.chromeVisible)
+    ViewerScreen(state = state, photos = photos, onIntent = viewModel::onIntent, onBack = onBack)
+}
+
+/**
+ * Black full-screen pager; pinch / double-tap zoom come from Telephoto. A tap toggles the chrome.
+ * Pictures deleted elsewhere drop out of the pager when Room invalidates the page.
+ */
+@Composable
+fun ViewerScreen(
+    state: State,
+    photos: LazyPagingItems<MediaItem>,
+    onIntent: (Intent) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        val initialPage = state.initialPage
+        var currentMedia: MediaItem? = null
+        if (initialPage != null && photos.itemCount > 0) {
+            val pagerState = rememberPagerState(
+                initialPage = initialPage.coerceAtMost(photos.itemCount - 1),
+            ) {
+                photos.itemCount
+            }
+            HorizontalPager(
+                state = pagerState,
+                key = photos.itemKey { it.id },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val media = photos[page]
+                if (media != null) {
+                    ZoomableAsyncImage(
+                        model = media.uri,
+                        contentDescription = media.name,
+                        modifier = Modifier.fillMaxSize(),
+                        onClick = { onIntent(Intent.ToggleChrome) },
+                    )
+                }
+            }
+            currentMedia = photos.peekOrNull(pagerState.currentPage)
+        }
+        ViewerChrome(
+            visible = state.chromeVisible,
+            media = currentMedia,
+            onBack = onBack,
+            onIntent = onIntent,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun BoxScope.ViewerChrome(
+    visible: Boolean,
+    media: MediaItem?,
+    onBack: () -> Unit,
+    onIntent: (Intent) -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.TopCenter),
+    ) {
+        TopAppBar(
+            title = { Text(media?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                    )
+                }
+            },
+            // Fixed insets (bars hiding don't resize it); horizontal too, for side nav bars and cutouts.
+            windowInsets = WindowInsets.systemBarsIgnoringVisibility
+                .union(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = ScrimColor,
+                titleContentColor = Color.White,
+                navigationIconContentColor = Color.White,
+            ),
+        )
+    }
+    AnimatedVisibility(
+        visible = visible && media != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ScrimColor)
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            if (media != null) {
+                val favoriteIcon =
+                    if (media.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                val favoriteLabel =
+                    if (media.isFavorite) R.string.viewer_unfavorite else R.string.viewer_favorite
+                IconButton(onClick = { onIntent(Intent.ToggleFavorite(media)) }) {
+                    Icon(
+                        favoriteIcon,
+                        contentDescription = stringResource(favoriteLabel),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = { onIntent(Intent.DetailsClicked(media)) }) {
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.viewer_details),
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** White system-bar icons over the black viewer; bars hide with the chrome and come back on leave. */
+@Composable
+private fun ImmersiveSystemBars(visible: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    val lightBars by rememberUpdatedState(MaterialTheme.colorScheme.background.luminance() > 0.5f)
+    DisposableEffect(window, view) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        onDispose {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
+        }
+    }
+    LaunchedEffect(window, view, visible) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}

@@ -1,0 +1,84 @@
+package com.syes.mgalery.feature.viewer
+
+import app.cash.turbine.test
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.testing.FakeMediaRepository
+import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.usecase.media.GetMediaPosition
+import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
+import com.syes.mgalery.domain.usecase.media.ToggleFavorite
+import com.syes.mgalery.feature.viewer.ViewerContract.Effect
+import com.syes.mgalery.feature.viewer.ViewerContract.Intent
+import com.syes.mgalery.testing.MainDispatcherRule
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class ViewerViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val media = FakeMediaRepository().apply {
+        items.value = listOf(
+            mediaItem(3, takenAt = 300),
+            mediaItem(2, takenAt = 200),
+            mediaItem(1, takenAt = 100),
+        )
+    }
+
+    private fun viewModel(mediaId: Long) = ViewerViewModel(
+        MediaFilter.All,
+        mediaId,
+        ObservePagedMedia(media),
+        GetMediaPosition(media),
+        ToggleFavorite(media),
+    )
+
+    @Test
+    fun `opens at the picture's position`() = runTest {
+        assertEquals(1, viewModel(2).state.value.initialPage)
+    }
+
+    @Test
+    fun `closes when the picture is gone`() = runTest {
+        viewModel(99).effects.test {
+            assertEquals(Effect.Close, awaitItem())
+        }
+    }
+
+    @Test
+    fun `tap toggles the chrome`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.onIntent(Intent.ToggleChrome)
+        assertFalse(viewModel.state.value.chromeVisible)
+    }
+
+    @Test
+    fun `favorite toggles the current picture`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.onIntent(Intent.ToggleFavorite(media.items.value[1]))
+        assertTrue(media.items.value[1].isFavorite)
+    }
+
+    @Test
+    fun `details opens the sheet for the current picture`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DetailsClicked(media.items.value[1]))
+            assertEquals(Effect.OpenDetails(2), awaitItem())
+        }
+    }
+
+    @Test
+    fun `an emptied list closes the viewer`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ListEmptied)
+            assertEquals(Effect.Close, awaitItem())
+        }
+    }
+}

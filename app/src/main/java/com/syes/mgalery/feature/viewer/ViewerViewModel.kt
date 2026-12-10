@@ -1,0 +1,65 @@
+package com.syes.mgalery.feature.viewer
+
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import com.syes.mgalery.core.mvi.MviViewModel
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.usecase.media.GetMediaPosition
+import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
+import com.syes.mgalery.domain.usecase.media.ToggleFavorite
+import com.syes.mgalery.feature.viewer.ViewerContract.Effect
+import com.syes.mgalery.feature.viewer.ViewerContract.Intent
+import com.syes.mgalery.feature.viewer.ViewerContract.State
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+@HiltViewModel(assistedFactory = ViewerViewModel.Factory::class)
+class ViewerViewModel @AssistedInject constructor(
+    @Assisted filter: MediaFilter,
+    @Assisted mediaId: Long,
+    observePagedMedia: ObservePagedMedia,
+    getMediaPosition: GetMediaPosition,
+    private val toggleFavorite: ToggleFavorite,
+) : MviViewModel<State, Intent, Effect>(State()) {
+
+    /** Same order as the grid; the first page loads around the opened picture. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val photos: Flow<PagingData<MediaItem>> = state
+        .map { it.initialPage }
+        .filterNotNull()
+        .distinctUntilChanged()
+        .flatMapLatest { position -> observePagedMedia(filter, startAt = position) }
+        .cachedIn(viewModelScope)
+
+    init {
+        viewModelScope.launch {
+            val position = getMediaPosition(filter, mediaId)
+            if (position == null) emit(Effect.Close) else reduce { copy(initialPage = position) }
+        }
+    }
+
+    override fun handleIntent(intent: Intent) {
+        when (intent) {
+            Intent.ToggleChrome -> reduce { copy(chromeVisible = !chromeVisible) }
+            is Intent.ToggleFavorite -> viewModelScope.launch { toggleFavorite(intent.media) }
+            is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
+            Intent.ListEmptied -> emit(Effect.Close)
+        }
+    }
+
+    @AssistedFactory
+    interface Factory {
+        fun create(filter: MediaFilter, mediaId: Long): ViewerViewModel
+    }
+}

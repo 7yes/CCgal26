@@ -1,0 +1,160 @@
+package com.syes.mgalery.feature.home
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.syes.mgalery.R
+import com.syes.mgalery.core.mvi.CollectEffects
+import com.syes.mgalery.core.permission.rememberMediaPermissionLauncher
+import com.syes.mgalery.core.system.openAppSettings
+import com.syes.mgalery.designsystem.component.NoAccessContent
+import com.syes.mgalery.designsystem.component.OverflowMenu
+import com.syes.mgalery.designsystem.component.PartialAccessBanner
+import com.syes.mgalery.domain.model.Album
+import com.syes.mgalery.domain.model.MediaAccess
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.feature.albums.AlbumsRoute
+import com.syes.mgalery.feature.grid.GridRoute
+import com.syes.mgalery.feature.home.HomeContract.Effect
+import com.syes.mgalery.feature.home.HomeContract.Intent
+import com.syes.mgalery.feature.home.HomeContract.State
+
+private enum class Tab(val icon: ImageVector, @StringRes val label: Int) {
+    PHOTOS(Icons.Outlined.Photo, R.string.tab_photos),
+    ALBUMS(Icons.Outlined.PhotoAlbum, R.string.tab_albums),
+}
+
+@Composable
+fun HomeRoute(
+    onOpenPhoto: (Long) -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+    onOpenSettings: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val requestPhotos = rememberMediaPermissionLauncher { permanentlyDenied ->
+        viewModel.onIntent(Intent.PermissionResult(permanentlyDenied))
+    }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onIntent(Intent.Resumed)
+        onPauseOrDispose { }
+    }
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            Effect.RequestPhotosPermission -> requestPhotos()
+            Effect.OpenAppSettings -> context.openAppSettings()
+        }
+    }
+    HomeScreen(
+        state = state,
+        onIntent = viewModel::onIntent,
+        onOpenPhoto = onOpenPhoto,
+        onOpenAlbum = onOpenAlbum,
+        onOpenSettings = onOpenSettings,
+    )
+}
+
+/** Container for the Photos and Albums tabs; each tab keeps its own scroll position. */
+@Composable
+fun HomeScreen(
+    state: State,
+    onIntent: (Intent) -> Unit,
+    onOpenPhoto: (Long) -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tab by rememberSaveable { mutableStateOf(Tab.PHOTOS) }
+    val tabStates = rememberSaveableStateHolder()
+    val tabInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val hasAccess = state.access != null && state.access != MediaAccess.NONE
+    Scaffold(
+        modifier = modifier,
+        bottomBar = {
+            if (hasAccess) {
+                NavigationBar {
+                    Tab.entries.forEach { entry ->
+                        NavigationBarItem(
+                            selected = tab == entry,
+                            onClick = { tab = entry },
+                            icon = { Icon(entry.icon, contentDescription = null) },
+                            label = { Text(stringResource(entry.label)) },
+                        )
+                    }
+                }
+            }
+        },
+        // Each tab's own top app bar handles the status bar.
+        contentWindowInsets = WindowInsets(0),
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (val access = state.access) {
+                // first resume pending
+                null -> Unit
+
+                MediaAccess.NONE -> NoAccessContent(
+                    permanentlyDenied = state.permanentlyDenied,
+                    onGrant = { onIntent(Intent.GrantAccessClicked) },
+                )
+
+                else -> {
+                    val banner: @Composable () -> Unit = {
+                        if (access == MediaAccess.PARTIAL) {
+                            PartialAccessBanner(
+                                onAllowAll = { onIntent(Intent.GrantAccessClicked) },
+                            )
+                        }
+                    }
+                    val menu: @Composable RowScope.() -> Unit = { OverflowMenu(onOpenSettings) }
+                    tabStates.SaveableStateProvider(tab) {
+                        when (tab) {
+                            Tab.PHOTOS -> GridRoute(
+                                filter = MediaFilter.All,
+                                title = stringResource(R.string.tab_photos),
+                                onOpenViewer = onOpenPhoto,
+                                actions = menu,
+                                banner = banner,
+                                contentWindowInsets = tabInsets,
+                            )
+
+                            Tab.ALBUMS -> AlbumsRoute(
+                                onOpenAlbum = onOpenAlbum,
+                                actions = menu,
+                                banner = banner,
+                                contentWindowInsets = tabInsets,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

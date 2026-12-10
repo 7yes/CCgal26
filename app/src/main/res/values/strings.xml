@@ -4,6 +4,7 @@
     <string name="placeholder_keys_subtitle">Choose which private tags Veil can reveal.</string>
 
     <!-- Common -->
+    <string name="action_open">Open</string>
     <string name="action_back">Back</string>
     <string name="action_more">More options</string>
     <string name="action_settings">Settings</string>

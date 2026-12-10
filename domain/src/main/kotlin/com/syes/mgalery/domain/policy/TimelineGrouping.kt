@@ -15,9 +15,12 @@ sealed interface TimelineGroup {
 object TimelineGrouping {
     fun groupOf(takenAt: Long, today: LocalDate, zone: ZoneId): TimelineGroup {
         val date = Instant.ofEpochMilli(takenAt).atZone(zone).toLocalDate()
-        return when (date) {
-            today -> TimelineGroup.Today
-            today.minusDays(1) -> TimelineGroup.Yesterday
+        return when {
+            // Future dates (wrong camera clock / time zone) count as Today, so groups stay monotonic.
+            !date.isBefore(today) -> TimelineGroup.Today
+
+            date == today.minusDays(1) -> TimelineGroup.Yesterday
+
             else -> TimelineGroup.Month(YearMonth.from(date))
         }
     }

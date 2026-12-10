@@ -41,6 +41,18 @@ class TimelineGroupingTest {
     }
 
     @Test
+    fun `future dates count as Today`() {
+        assertEquals(
+            TimelineGroup.Today,
+            TimelineGrouping.groupOf(at(today.plusDays(3)), today, utc),
+        )
+        assertEquals(
+            TimelineGroup.Today,
+            TimelineGrouping.groupOf(at(LocalDate.of(2027, 5, 1)), today, utc),
+        )
+    }
+
+    @Test
     fun `uses the given zone`() {
         // 2026-12-09T02:00Z is still December 8 in New York.
         val newYork = ZoneId.of("America/New_York")

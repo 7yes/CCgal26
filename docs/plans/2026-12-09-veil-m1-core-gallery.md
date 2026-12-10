@@ -5860,3 +5860,20 @@ The Phase A code diverges from Tasks 5–8 above in these reviewed ways (the cod
 - `MainActivity` keeps the placeholder until Task 18, with its subtitle switched to `onboarding_photos_body`.
 - **Deferred:** run `syncMedia()` in an app scope so going to the background doesn't cancel a first index.
 - **For Task 12:** the Onboarding PHOTOS step advances on resume whenever access != NONE.
+
+## Amendments from the Phase C code review (applied 2026-12-10)
+
+- **Timeline:** future dates count as Today (`!date.isBefore(today)`). `TimelineItem.Header(group, firstMediaId)` is keyed by `"header-$firstMediaId"`; duplicate month keys used to crash the grid.
+- **PhotoGrid** builds one `stickyHeader` per header and one `items(count)` interval per run of photos, keyed with `itemKey`, instead of one interval per item (the builder re-runs on every page load). One shimmer animation is shared by the grid and runs only while a placeholder is visible.
+- **Insets:** the Grid and Albums tab content uses horizontal `safeDrawing` insets (landscape side nav bar and cutout).
+- **Home:** `PermissionResult` always re-reads access and re-syncs (a new partial selection keeps the level PARTIAL).
+- **Details:** exposure shows decimals from 0.3 s; numbers use `DecimalFormat("0.#")`; coordinates use `Locale.ROOT`.
+- **Grid:** the month header comes from `getBestDateTimePattern("MMMMyyyy")`. On resume, GridViewModel emits `RefreshPhotos` when the day changed since its headers were built (Intent `Resumed`).
+- **Onboarding and EmptyState** scroll when they don't fit (`BoxWithConstraints` + `verticalScroll` + `heightIn(min = maxHeight)`).
+- **Viewer:**
+  - Top and bottom bars use insets that ignore bar visibility; the top bar also takes horizontal insets.
+  - System-bar icon appearance is restored from the theme.
+  - The chrome (back button) is always rendered, and `ListEmptied → Close` is tested.
+- **Accessibility:** "Open" click label on thumbnails, `selectableGroup` for the theme radios, `Role.Button` on album cards.
+- **For Task 18:** the Viewer's Close/back pops the viewer entry and everything above it (e.g. an open Details sheet).
+- **Deferred:** atomic favorite toggle; an accessible alternative to pinch for grid density.
