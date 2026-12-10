@@ -1,6 +1,7 @@
 package com.syes.mgalery.data.sync
 
 import com.syes.mgalery.data.db.MediaEntity
+import com.syes.mgalery.data.db.mediaFingerprint
 import kotlinx.coroutines.flow.Flow
 
 /** One MediaStore image row. */
@@ -72,4 +73,5 @@ internal fun MediaRow.toEntity() = MediaEntity(
     isTrashed = isTrashed,
     dateExpires = dateExpires,
     isAvailable = true,
+    fingerprint = mediaFingerprint(size, width, height),
 )

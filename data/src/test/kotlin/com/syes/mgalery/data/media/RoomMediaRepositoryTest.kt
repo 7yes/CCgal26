@@ -1,0 +1,79 @@
+package com.syes.mgalery.data.media
+
+import androidx.test.core.app.ApplicationProvider
+import com.syes.mgalery.data.db.TagEntity
+import com.syes.mgalery.data.db.VeilDatabase
+import com.syes.mgalery.data.sync.MediaSyncer
+import com.syes.mgalery.data.testing.FakeMediaStoreSource
+import com.syes.mgalery.data.testing.InMemorySyncStateStore
+import com.syes.mgalery.data.testing.inMemoryDatabase
+import com.syes.mgalery.data.testing.mediaEntity
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RoomMediaRepositoryTest {
+
+    private lateinit var db: VeilDatabase
+    private lateinit var repository: RoomMediaRepository
+
+    @Before
+    fun setUp() {
+        db = inMemoryDatabase()
+        val source = FakeMediaStoreSource()
+        val syncer = MediaSyncer(
+            source,
+            db.mediaDao(),
+            InMemorySyncStateStore(),
+            FakeMediaAccessRepository(),
+            db.trashDao(),
+        )
+        repository = RoomMediaRepository(
+            db.mediaDao(),
+            syncer,
+            source,
+            MediaDetailsReader(ApplicationProvider.getApplicationContext()),
+        )
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    @Test
+    fun `positionOf finds a picture within a tag search`() = runTest {
+        db.mediaDao().upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100),
+                mediaEntity(2, sortKey = 200),
+                mediaEntity(3, sortKey = 300),
+            ),
+        )
+        val beach = db.tagDao().insert(TagEntity(name = "Beach", isPrivate = false))
+        db.tagDao().assign(listOf(1, 3), listOf(beach))
+        val search = MediaFilter.Tagged(setOf(beach))
+
+        assertEquals(0, repository.positionOf(search, 3))
+        assertEquals(1, repository.positionOf(search, 1))
+        assertNull(repository.positionOf(search, 2))
+        assertNull(repository.positionOf(MediaFilter.Tagged(emptySet()), 1))
+    }
+
+    @Test
+    fun `album positions are unchanged`() = runTest {
+        db.mediaDao().upsert(
+            listOf(mediaEntity(1, sortKey = 100), mediaEntity(2, sortKey = 200)),
+        )
+
+        assertEquals(0, repository.positionOf(MediaFilter.All, 2))
+        assertEquals(1, repository.positionOf(MediaFilter.All, 1))
+        assertNull(repository.positionOf(MediaFilter.Favorites, 1))
+    }
+}

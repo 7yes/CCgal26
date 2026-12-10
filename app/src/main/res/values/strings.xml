@@ -40,6 +40,7 @@
     <!-- Home and access -->
     <string name="tab_photos">Photos</string>
     <string name="tab_albums">Albums</string>
+    <string name="tab_search">Search</string>
     <string name="access_none_title">Veil can\'t see your photos</string>
     <string name="access_none_body">Allow access to your photos to browse your gallery.</string>
     <string name="access_grant">Grant access</string>

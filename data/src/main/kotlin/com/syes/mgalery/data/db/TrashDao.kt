@@ -33,23 +33,36 @@ interface TrashDao {
     @Query("SELECT m.id, m.uri FROM media m WHERE $IN_BIN")
     suspend fun allInBin(): List<MediaUri>
 
-    /** Auto-empty candidates: in the bin and trashed by Veil. */
-    @Query("SELECT m.id, m.uri FROM media m JOIN trash_log t ON t.mediaId = m.id WHERE $IN_BIN")
+    /** Auto-empty candidates: in the bin and still in the trash Veil put them in (same expiry). */
+    @Query(
+        "SELECT m.id, m.uri FROM media m JOIN trash_log t ON t.mediaId = m.id " +
+            "WHERE $IN_BIN AND m.dateExpires IS t.dateExpires",
+    )
     suspend fun trashedByVeil(): List<MediaUri>
 
     @Query("SELECT mediaId FROM trash_log ORDER BY mediaId")
     suspend fun loggedIds(): List<Long>
 
-    /** Logs pictures Veil trashed, keeping only those MediaStore reports as trashed. */
+    /**
+     * Logs pictures Veil trashed, keeping only those MediaStore reports as trashed, with the
+     * expiry MediaStore gave them. Replaces an older entry (Veil trashed the picture again).
+     */
     @Query(
-        "INSERT OR IGNORE INTO trash_log (mediaId, trashedAt) " +
-            "SELECT id, :now FROM media WHERE id IN (:ids) AND isTrashed = 1",
+        "INSERT OR REPLACE INTO trash_log (mediaId, trashedAt, dateExpires) " +
+            "SELECT id, :now, dateExpires FROM media WHERE id IN (:ids) AND isTrashed = 1",
     )
     suspend fun log(ids: List<Long>, now: Long)
 
-    /** Forgets pictures that left the bin (restored here or elsewhere); deleted ones cascade. */
-    @Query("DELETE FROM trash_log WHERE mediaId IN (SELECT id FROM media WHERE isTrashed = 0)")
-    suspend fun pruneRestored()
+    /**
+     * Forgets pictures that left the bin (restored here or elsewhere) or were trashed again by
+     * another app (another expiry); deleted ones cascade.
+     */
+    @Query(
+        "DELETE FROM trash_log WHERE mediaId IN (SELECT m.id FROM media m " +
+            "JOIN trash_log t ON t.mediaId = m.id " +
+            "WHERE m.isTrashed = 0 OR m.dateExpires IS NOT t.dateExpires)",
+    )
+    suspend fun pruneStale()
 
     /** A new MediaStore version may reuse IDs: drop the volume's entries so none points at another picture. */
     @Query(

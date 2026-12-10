@@ -4,6 +4,7 @@ import com.syes.mgalery.data.db.FavoriteEntity
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VeilDatabase
+import com.syes.mgalery.data.db.mediaFingerprint
 import com.syes.mgalery.data.testing.FakeMediaStoreSource
 import com.syes.mgalery.data.testing.InMemorySyncStateStore
 import com.syes.mgalery.data.testing.PRIMARY
@@ -314,5 +315,179 @@ class MediaSyncerTest {
         assertEquals(false, dao.get(1)?.isAvailable)
         assertTrue(dao.isFavorite(1))
         assertEquals(true, dao.get(2)?.isAvailable)
+    }
+
+    @Test
+    fun `an ID reused after a MediaStore rebuild drops the old picture's favorite`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        // The rebuilt MediaStore gives ID 1 to another file.
+        source.mounted[PRIMARY] = "v2"
+        source.add(mediaRow(1, size = 2_000))
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `the same picture keeps its favorite across a MediaStore rebuild`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        source.mounted[PRIMARY] = "v2"
+
+        syncer.sync()
+
+        assertTrue(dao.isFavorite(1))
+    }
+
+    @Test
+    fun `an edit by another app keeps the picture's favorite`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        source.add(mediaRow(1, generation = 10, size = 2_000))
+
+        syncer.sync()
+
+        assertTrue(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `refresh after a rebuild drops the app data of a reused ID`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        source.mounted[PRIMARY] = "v2"
+        source.add(mediaRow(1, size = 2_000))
+
+        assertTrue(syncer.refresh(listOf(1)))
+
+        assertFalse(dao.isFavorite(1))
+    }
+
+    @Test
+    fun `an ID reused on another volume while a card was out drops its trash log`() = runTest {
+        source.mounted["1234-5678"] = "s1"
+        source.add(mediaRow(2, volumeName = "1234-5678", isTrashed = true))
+        syncer.sync()
+        trashDao.log(listOf(2), now = 0)
+        // The card is unmounted, then a rebuilt MediaStore gives ID 2 to a picture on primary.
+        source.mounted.remove("1234-5678")
+        source.mounted[PRIMARY] = "v2"
+        source.add(mediaRow(2, isTrashed = true))
+
+        syncer.sync()
+
+        assertEquals(PRIMARY, dao.get(2)?.volumeName)
+        assertEquals(emptyList<Long>(), trashDao.loggedIds())
+    }
+
+    @Test
+    fun `a card that was only unmounted keeps its cursor, favorites and trash log`() = runTest {
+        source.mounted[CARD] = "s1"
+        source.add(
+            mediaRow(1),
+            mediaRow(2, volumeName = CARD),
+            mediaRow(3, volumeName = CARD, isTrashed = true),
+        )
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 2, addedAt = 0))
+        trashDao.log(listOf(3), now = 0)
+        source.mounted.remove(CARD)
+        syncer.sync()
+        val cursorWhileOut = stateStore.state.cursors[CARD]
+        // Back with the same MediaStore version; picture 2 was edited on another device.
+        source.mounted[CARD] = "s1"
+        source.add(mediaRow(2, generation = 10, volumeName = CARD, size = 2_000))
+
+        syncer.sync()
+
+        assertTrue(dao.isFavorite(2))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(2)?.fingerprint)
+        assertEquals(listOf(3L), trashDao.loggedIds())
+        assertEquals(VolumeCursor("s1", 3), cursorWhileOut)
+        assertEquals(CARD to 3L, source.scans.last())
+    }
+
+    @Test
+    fun `a card that comes back with another MediaStore version is not trusted`() = runTest {
+        source.mounted[CARD] = "s1"
+        source.add(
+            mediaRow(1),
+            mediaRow(2, volumeName = CARD),
+            mediaRow(3, volumeName = CARD, isTrashed = true),
+        )
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 2, addedAt = 0))
+        trashDao.log(listOf(3), now = 0)
+        source.mounted.remove(CARD)
+        syncer.sync()
+        // Back with a rebuilt MediaStore, which gave ID 2 to another file.
+        source.mounted[CARD] = "s2"
+        source.add(mediaRow(2, volumeName = CARD, size = 2_000))
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(2))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(2)?.fingerprint)
+        assertEquals(emptyList<Long>(), trashDao.loggedIds())
+        assertEquals(CARD to null, source.scans.last())
+        assertEquals(VolumeCursor("s2", 3), stateStore.state.cursors[CARD])
+    }
+
+    @Test
+    fun `a verifying sync checks rows the scan skipped`() = runTest {
+        source.add(mediaRow(1), mediaRow(2))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        // The rebuilt MediaStore gives ID 1 to another file, and the long scan skips it.
+        source.mounted[PRIMARY] = "v2"
+        source.add(mediaRow(1, size = 2_000))
+        source.skippedInScan = setOf(1L)
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+        assertEquals(VolumeCursor("v2", 2), stateStore.state.cursors[PRIMARY])
+    }
+
+    @Test
+    fun `the sync after a failed one verifies the volume's rows`() = runTest {
+        source.add(mediaRow(1), mediaRow(2))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        source.failIds = true
+        syncer.sync() // No cursor: nothing vouches for the volume's IDs any more.
+        source.failIds = false
+        source.add(mediaRow(1, size = 2_000))
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `a picture trashed again elsewhere while Veil was away leaves the trash log`() = runTest {
+        source.add(mediaRow(1, isTrashed = true, dateExpires = 100))
+        syncer.sync()
+        trashDao.log(listOf(1), now = 0)
+        // Restored and trashed again by another app: MediaStore sets a new expiry.
+        source.add(mediaRow(1, generation = 10, isTrashed = true, dateExpires = 200))
+
+        syncer.sync()
+
+        assertEquals(emptyList<Long>(), trashDao.loggedIds())
+    }
+
+    private companion object {
+        /** A removable volume (an SD card). */
+        const val CARD = "1234-5678"
     }
 }

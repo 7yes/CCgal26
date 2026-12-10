@@ -4,8 +4,10 @@ import android.util.Log
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
 import androidx.paging.map
 import com.syes.mgalery.data.db.MediaDao
+import com.syes.mgalery.data.db.MediaWithFavorite
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.MediaSyncer
 import com.syes.mgalery.domain.model.Album
@@ -32,19 +34,15 @@ class RoomMediaRepository @Inject constructor(
     private val detailsReader: MediaDetailsReader,
 ) : MediaRepository {
 
-    override fun pagedMedia(filter: MediaFilter, startAt: Int): Flow<PagingData<MediaItem>> {
-        val query = filter.toQuery()
-        return Pager(
-            config = PagingConfig(
-                pageSize = PAGE_SIZE,
-                enablePlaceholders = true,
-                jumpThreshold =
-                    PAGE_SIZE * 3,
-            ),
-            initialKey = startAt,
-            pagingSourceFactory = { dao.paged(query.bucketId, query.favoritesOnly) },
-        ).flow.map { page -> page.map { it.toDomain() } }
-    }
+    override fun pagedMedia(filter: MediaFilter, startAt: Int): Flow<PagingData<MediaItem>> = Pager(
+        config = PagingConfig(
+            pageSize = PAGE_SIZE,
+            enablePlaceholders = true,
+            jumpThreshold = PAGE_SIZE * 3,
+        ),
+        initialKey = startAt,
+        pagingSourceFactory = { pagingSource(filter) },
+    ).flow.map { page -> page.map { it.toDomain() } }
 
     override fun albums(): Flow<Albums> = combine(
         dao.collection(favoritesOnly = false),
@@ -67,6 +65,11 @@ class RoomMediaRepository @Inject constructor(
 
     override suspend fun positionOf(filter: MediaFilter, mediaId: Long): Int? {
         val item = dao.get(mediaId)?.takeIf { !it.isTrashed && it.isAvailable } ?: return null
+        if (filter is MediaFilter.Tagged) {
+            val tagIds = filter.tagIds.toList()
+            if (tagIds.isEmpty() || !dao.matchesTags(mediaId, tagIds, tagIds.size)) return null
+            return dao.countBeforeTagged(tagIds, tagIds.size, item.sortKey, item.id)
+        }
         val query = filter.toQuery()
         if (query.bucketId != null && item.bucketId != query.bucketId) return null
         if (query.favoritesOnly && !dao.isFavorite(mediaId)) return null
@@ -98,12 +101,21 @@ class RoomMediaRepository @Inject constructor(
 
     override fun externalChanges(): Flow<Unit> = source.changes()
 
+    // A tag search passes its distinct IDs and their count (the AND rule's HAVING clause).
+    private fun pagingSource(filter: MediaFilter): PagingSource<Int, MediaWithFavorite> =
+        when (filter) {
+            is MediaFilter.Tagged -> filter.tagIds.toList().let { dao.pagedTagged(it, it.size) }
+            else -> filter.toQuery().let { dao.paged(it.bucketId, it.favoritesOnly) }
+        }
+
     private data class Query(val bucketId: Long?, val favoritesOnly: Boolean)
 
+    /** Album filters only: tag searches have their own queries. */
     private fun MediaFilter.toQuery(): Query = when (this) {
         MediaFilter.All -> Query(bucketId = null, favoritesOnly = false)
         MediaFilter.Favorites -> Query(bucketId = null, favoritesOnly = true)
         is MediaFilter.Folder -> Query(bucketId = bucketId, favoritesOnly = false)
+        is MediaFilter.Tagged -> throw IllegalArgumentException("Tag searches use pagedTagged")
     }
 
     private companion object {

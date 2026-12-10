@@ -176,6 +176,53 @@ class MediaDaoTest {
         )
     }
 
+    @Test
+    fun `store replaces a reused ID with another fingerprint and drops its favorite`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.store(listOf(mediaEntity(1, size = 2_000)), verify = true)
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `store keeps the app data of the same picture`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.store(
+            listOf(mediaEntity(1, isTrashed = true).copy(name = "renamed.jpg")),
+            verify = true,
+        )
+
+        assertTrue(dao.isFavorite(1))
+        assertEquals("renamed.jpg", dao.get(1)?.name)
+    }
+
+    @Test
+    fun `store without verification keeps app data across an edit`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.store(listOf(mediaEntity(1, size = 2_000)), verify = false)
+
+        assertTrue(dao.isFavorite(1))
+        assertEquals(mediaFingerprint(2_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `store treats an ID on another volume as another picture`() = runTest {
+        dao.upsert(listOf(mediaEntity(1, volumeName = "1234-5678")))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.store(listOf(mediaEntity(1)), verify = false)
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals("external_primary", dao.get(1)?.volumeName)
+    }
+
     private suspend fun MediaDao.pageIds(
         bucketId: Long? = null,
         favoritesOnly: Boolean = false,

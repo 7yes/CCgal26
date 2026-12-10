@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.syes.mgalery.data.testing.mediaEntity
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
@@ -33,29 +34,95 @@ class VeilDatabaseMigrationTest {
     }
 
     @Test
-    fun `version 1 migrates to 2 keeping pictures and favorites`() = runTest {
-        createVersion1()
+    fun `version 1 migrates to the latest keeping pictures and favorites`() = runTest {
+        createDatabase(version = 1) {
+            execSQL(insertMedia(id = 1))
+            execSQL("INSERT INTO favorites (mediaId, addedAt) VALUES (1, 0)")
+        }
 
-        val db = Room.databaseBuilder(context, VeilDatabase::class.java, NAME)
-            .allowMainThreadQueries()
-            .build()
-        try {
+        withLatest { db ->
             assertNotNull(db.mediaDao().get(1))
             assertTrue(db.mediaDao().isFavorite(1))
             db.mediaDao().upsert(listOf(mediaEntity(2, isTrashed = true)))
             db.trashDao().log(listOf(2), now = 1)
             assertEquals(listOf(2L), db.trashDao().loggedIds())
+        }
+    }
+
+    @Test
+    fun `version 1 migrates to the latest with the built-in Private tag`() = runTest {
+        createDatabase(version = 1) { execSQL(insertMedia(id = 1)) }
+
+        withLatest { db ->
+            assertEquals(
+                listOf(TagEntity(id = 1, name = "Private", isPrivate = true, isBuiltIn = true)),
+                db.tagDao().tags(includeRegular = true, includePrivate = true).first(),
+            )
+        }
+    }
+
+    @Test
+    fun `version 2 migrates to 3 with fingerprints and the logged trash expiry`() = runTest {
+        createDatabase(version = 2) {
+            execSQL(insertMedia(id = 1))
+            execSQL(insertMedia(id = 2, isTrashed = true, dateExpires = 1_700))
+            execSQL("INSERT INTO favorites (mediaId, addedAt) VALUES (1, 0)")
+            execSQL("INSERT INTO trash_log (mediaId, trashedAt) VALUES (2, 5)")
+        }
+
+        withLatest { db ->
+            assertEquals(
+                mediaFingerprint(1_000, 4_000, 3_000),
+                db.mediaDao().get(1)?.fingerprint,
+            )
+            assertTrue(db.mediaDao().isFavorite(1))
+            // Auto-empty still trusts the entry: its expiry was copied from the picture.
+            assertEquals(listOf(2L), db.trashDao().trashedByVeil().map { it.id })
+        }
+    }
+
+    @Test
+    fun `version 3 migrates to 4 with the built-in Private tag`() = runTest {
+        createDatabase(version = 3) { execSQL(insertMedia(id = 1)) }
+
+        withLatest { db ->
+            val tagDao = db.tagDao()
+            assertEquals(
+                listOf(TagEntity(id = 1, name = "Private", isPrivate = true, isBuiltIn = true)),
+                tagDao.tags(includeRegular = true, includePrivate = true).first(),
+            )
+            val beach = tagDao.insert(TagEntity(name = "Beach", isPrivate = false))
+            tagDao.assign(listOf(1), listOf(beach))
+            assertEquals(
+                listOf(beach),
+                tagDao.tagsOf(1, includeRegular = true, includePrivate = true).first()
+                    .map { it.id },
+            )
+        }
+    }
+
+    private suspend fun withLatest(block: suspend (VeilDatabase) -> Unit) {
+        val db = Room.databaseBuilder(context, VeilDatabase::class.java, NAME)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            block(db)
         } finally {
             db.close()
         }
     }
 
-    /** Creates the database exactly as exported in schemas/…/1.json, with one favorite picture. */
-    private fun createVersion1() {
+    /**
+     * Creates the database exactly as exported in schemas/…/[version].json (what
+     * `MigrationTestHelper` would do from assets, which local Robolectric tests don't get), then
+     * runs [fill] on it.
+     */
+    private fun createDatabase(version: Int, fill: SQLiteDatabase.() -> Unit) {
         val file = context.getDatabasePath(NAME)
         file.parentFile?.mkdirs()
         // Unit tests run with the module directory as the working directory.
-        val schema = JSONObject(File(SCHEMA_V1).readText()).getJSONObject("database")
+        val schema = JSONObject(File("$SCHEMAS/$version.json").readText())
+            .getJSONObject("database")
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -72,23 +139,23 @@ class VeilDatabaseMigrationTest {
             }
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
-            db.execSQL(
-                "INSERT INTO media (id, volumeName, uri, name, dateTaken, dateAdded, " +
-                    "sortKey, size, width, height, mimeType, bucketId, bucketName, " +
-                    "relativePath, orientation, isTrashed, dateExpires, isAvailable) " +
-                    "VALUES (1, 'external_primary', " +
-                    "'content://media/external_primary/images/media/1', 'IMG_1.jpg', " +
-                    "1000, 1, 1000, 1000, 4000, 3000, 'image/jpeg', 1, 'Camera', " +
-                    "'DCIM/Camera/', 0, 0, NULL, 1)",
-            )
-            db.execSQL("INSERT INTO favorites (mediaId, addedAt) VALUES (1, 0)")
-            db.version = 1
+            db.fill()
+            db.version = version
         }
     }
 
+    /** A `media` row valid in every schema version (later columns have defaults). */
+    private fun insertMedia(id: Long, isTrashed: Boolean = false, dateExpires: Long? = null) =
+        "INSERT INTO media (id, volumeName, uri, name, dateTaken, dateAdded, sortKey, size, " +
+            "width, height, mimeType, bucketId, bucketName, relativePath, orientation, " +
+            "isTrashed, dateExpires, isAvailable) VALUES ($id, 'external_primary', " +
+            "'content://media/external_primary/images/media/$id', 'IMG_$id.jpg', 1000, 1, " +
+            "1000, 1000, 4000, 3000, 'image/jpeg', 1, 'Camera', 'DCIM/Camera/', 0, " +
+            "${if (isTrashed) 1 else 0}, ${dateExpires ?: "NULL"}, 1)"
+
     private companion object {
         const val NAME = "migration-test.db"
-        const val SCHEMA_V1 = "schemas/com.syes.mgalery.data.db.VeilDatabase/1.json"
+        const val SCHEMAS = "schemas/com.syes.mgalery.data.db.VeilDatabase"
         const val TABLE_PLACEHOLDER = "\${TABLE_NAME}"
     }
 }

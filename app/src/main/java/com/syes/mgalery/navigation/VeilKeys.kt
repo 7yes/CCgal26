@@ -40,18 +40,24 @@ sealed interface AlbumRef {
 
     @Serializable
     data class Folder(val bucketId: Long, val name: String) : AlbumRef
+
+    /** Search results: the viewer pages through pictures carrying every one of [tagIds]. */
+    @Serializable
+    data class Tagged(val tagIds: List<Long>) : AlbumRef
 }
 
 fun AlbumRef.toFilter(): MediaFilter = when (this) {
     AlbumRef.All -> MediaFilter.All
     AlbumRef.Favorites -> MediaFilter.Favorites
     is AlbumRef.Folder -> MediaFilter.Folder(bucketId)
+    is AlbumRef.Tagged -> MediaFilter.Tagged(tagIds.toSet())
 }
 
 fun Album.toRef(): AlbumRef = when (val albumFilter = filter) {
     MediaFilter.All -> AlbumRef.All
     MediaFilter.Favorites -> AlbumRef.Favorites
     is MediaFilter.Folder -> AlbumRef.Folder(albumFilter.bucketId, name.orEmpty())
+    is MediaFilter.Tagged -> AlbumRef.Tagged(albumFilter.tagIds.sorted())
 }
 
 @Composable
@@ -59,4 +65,5 @@ fun AlbumRef.title(): String = when (this) {
     AlbumRef.All -> stringResource(R.string.album_all)
     AlbumRef.Favorites -> stringResource(R.string.album_favorites)
     is AlbumRef.Folder -> name
+    is AlbumRef.Tagged -> stringResource(R.string.tab_search)
 }

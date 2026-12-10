@@ -79,7 +79,7 @@ class TrashDaoTest {
         trashDao.log(listOf(1, 2), now = 7)
 
         mediaDao.upsert(listOf(mediaEntity(1))) // restored by another app
-        trashDao.pruneRestored()
+        trashDao.pruneStale()
         mediaDao.delete(listOf(2))
 
         assertEquals(emptyList<Long>(), trashDao.loggedIds())
@@ -98,6 +98,29 @@ class TrashDaoTest {
         trashDao.forgetVolume(PRIMARY)
 
         assertEquals(listOf(2L), trashDao.loggedIds())
+    }
+
+    @Test
+    fun `a picture trashed again elsewhere leaves the log`() = runTest {
+        mediaDao.upsert(listOf(mediaEntity(1, isTrashed = true).copy(dateExpires = 100)))
+        trashDao.log(listOf(1), now = 7)
+        // Restored and trashed again by another app: MediaStore sets a new expiry.
+        mediaDao.upsert(listOf(mediaEntity(1, isTrashed = true).copy(dateExpires = 200)))
+
+        assertEquals(emptyList<Long>(), trashDao.trashedByVeil().map { it.id })
+        trashDao.pruneStale()
+        assertEquals(emptyList<Long>(), trashDao.loggedIds())
+    }
+
+    @Test
+    fun `Veil trashing a picture again refreshes its log entry`() = runTest {
+        mediaDao.upsert(listOf(mediaEntity(1, isTrashed = true).copy(dateExpires = 100)))
+        trashDao.log(listOf(1), now = 7)
+        mediaDao.upsert(listOf(mediaEntity(1, isTrashed = true).copy(dateExpires = 200)))
+
+        trashDao.log(listOf(1), now = 8)
+
+        assertEquals(listOf(1L), trashDao.trashedByVeil().map { it.id })
     }
 
     private suspend fun pageIds(): List<Long> {

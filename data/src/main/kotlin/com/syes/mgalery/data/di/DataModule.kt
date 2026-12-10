@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.syes.mgalery.data.access.AndroidMediaAccessRepository
 import com.syes.mgalery.data.db.MediaDao
+import com.syes.mgalery.data.db.TagDao
 import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.media.RoomMediaRepository
@@ -18,6 +19,7 @@ import com.syes.mgalery.data.sync.AndroidMediaStoreSource
 import com.syes.mgalery.data.sync.DataStoreSyncStateStore
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.SyncStateStore
+import com.syes.mgalery.data.tag.RoomTagRepository
 import com.syes.mgalery.data.trash.ConsentRequestFactory
 import com.syes.mgalery.data.trash.DataStoreAutoEmptyRepository
 import com.syes.mgalery.data.trash.MediaStoreConsentRequestFactory
@@ -30,6 +32,7 @@ import com.syes.mgalery.domain.repository.AutoEmptyScheduler
 import com.syes.mgalery.domain.repository.MediaAccessRepository
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.repository.SettingsRepository
+import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.repository.TrashRepository
 import dagger.Binds
 import dagger.Module
@@ -53,13 +56,18 @@ object StorageModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): VeilDatabase =
-        Room.databaseBuilder(context, VeilDatabase::class.java, "veil.db").build()
+        Room.databaseBuilder(context, VeilDatabase::class.java, "veil.db")
+            .addCallback(VeilDatabase.SeedCallback)
+            .build()
 
     @Provides
     fun provideMediaDao(database: VeilDatabase): MediaDao = database.mediaDao()
 
     @Provides
     fun provideTrashDao(database: VeilDatabase): TrashDao = database.trashDao()
+
+    @Provides
+    fun provideTagDao(database: VeilDatabase): TagDao = database.tagDao()
 }
 
 @Module
@@ -87,6 +95,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTrashRepository(impl: RoomTrashRepository): TrashRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTagRepository(impl: RoomTagRepository): TagRepository
 
     @Binds
     abstract fun bindConsentRequestFactory(

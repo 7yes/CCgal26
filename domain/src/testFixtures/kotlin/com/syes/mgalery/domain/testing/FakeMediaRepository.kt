@@ -24,6 +24,9 @@ class FakeMediaRepository : MediaRepository {
         ),
     )
     val detailsById = mutableMapOf<Long, MediaDetails>()
+
+    /** Tag IDs per picture, for [MediaFilter.Tagged]. */
+    val mediaTags = mutableMapOf<Long, Set<Long>>()
     val changes = MutableSharedFlow<Unit>()
     var syncCount = 0
         private set
@@ -61,7 +64,12 @@ class FakeMediaRepository : MediaRepository {
 
     private fun MediaItem.matches(filter: MediaFilter): Boolean = when (filter) {
         MediaFilter.All -> true
+
         MediaFilter.Favorites -> isFavorite
+
         is MediaFilter.Folder -> bucketId == filter.bucketId
+
+        is MediaFilter.Tagged ->
+            filter.tagIds.isNotEmpty() && mediaTags[id].orEmpty().containsAll(filter.tagIds)
     }
 }

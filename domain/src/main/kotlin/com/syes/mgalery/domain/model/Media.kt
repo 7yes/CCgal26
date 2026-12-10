@@ -23,6 +23,9 @@ sealed interface MediaFilter {
     data object All : MediaFilter
     data object Favorites : MediaFilter
     data class Folder(val bucketId: Long) : MediaFilter
+
+    /** Tag search (spec §3.3): pictures carrying every tag in [tagIds]. */
+    data class Tagged(val tagIds: Set<Long>) : MediaFilter
 }
 
 /** An album tile. [name] is null for the built-in collections (the UI labels them). */

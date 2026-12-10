@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.syes.mgalery.data.db.MediaEntity
 import com.syes.mgalery.data.db.VeilDatabase
+import com.syes.mgalery.data.db.mediaFingerprint
 import com.syes.mgalery.data.sync.MediaRow
 
 const val PRIMARY = "external_primary"
@@ -13,6 +14,7 @@ fun inMemoryDatabase(): VeilDatabase = Room.inMemoryDatabaseBuilder(
     ApplicationProvider.getApplicationContext<Context>(),
     VeilDatabase::class.java,
 )
+    .addCallback(VeilDatabase.SeedCallback)
     .allowMainThreadQueries()
     .build()
 
@@ -24,6 +26,7 @@ fun mediaEntity(
     isTrashed: Boolean = false,
     isAvailable: Boolean = true,
     volumeName: String = PRIMARY,
+    size: Long = 1_000,
 ) = MediaEntity(
     id = id,
     volumeName = volumeName,
@@ -32,7 +35,7 @@ fun mediaEntity(
     dateTaken = sortKey,
     dateAdded = sortKey / 1_000,
     sortKey = sortKey,
-    size = 1_000,
+    size = size,
     width = 4_000,
     height = 3_000,
     mimeType = "image/jpeg",
@@ -43,6 +46,7 @@ fun mediaEntity(
     isTrashed = isTrashed,
     dateExpires = null,
     isAvailable = isAvailable,
+    fingerprint = mediaFingerprint(size, 4_000, 3_000),
 )
 
 fun mediaRow(
@@ -50,6 +54,8 @@ fun mediaRow(
     generation: Long = id,
     volumeName: String = PRIMARY,
     isTrashed: Boolean = false,
+    size: Long = 1_000,
+    dateExpires: Long? = null,
 ) = MediaRow(
     id = id,
     volumeName = volumeName,
@@ -57,7 +63,7 @@ fun mediaRow(
     name = "IMG_$id.jpg",
     dateTaken = id * 1_000,
     dateAdded = id,
-    size = 1_000,
+    size = size,
     width = 4_000,
     height = 3_000,
     mimeType = "image/jpeg",
@@ -66,6 +72,6 @@ fun mediaRow(
     relativePath = "DCIM/Camera/",
     orientation = 0,
     isTrashed = isTrashed,
-    dateExpires = null,
+    dateExpires = dateExpires,
     generation = generation,
 )
