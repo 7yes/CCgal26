@@ -6219,3 +6219,27 @@ The Phase C code differs from Tasks 10–14 above in these reviewed ways (the co
   - Back while selecting clears the selection.
   - Deleting the last photo in the viewer closes it (Undo isn't reachable; known).
 
+## Device verification (Task 15, 2026-12-10, emulator-5554, API 37)
+
+- **Static checks:** `ktlintCheck`, `:domain:test` (16), `:data:testDebugUnitTest` (63), `:app:testDebugUnitTest` (108), `:app:lintDebug` (0 errors, 1 warning: newer Gradle available) and `:app:assembleDebug` are all green.
+- **Device table:**
+  - Rows 1–19 pass, row 20 (TalkBack "Select" action) is partial, and nothing failed. There were no crashes, ANRs or "Background activity launch blocked" messages.
+  - The M1 → M2 install migrated the database (1 → 2) and kept the favorite.
+  - Auto-empty only ever deleted Veil-trashed items. The worker ran silently with MANAGE_MEDIA. The on-open dialog appeared from both Veil and Veil Keys.
+  - All of the Phase C extra checks pass.
+- **Phase B checks:**
+  - Launching the system consent dialog doesn't trigger ON_STOP: no job is enqueued and `leftAt` stays unset.
+  - The on-open auto-empty dialog does stack on a user's own pending trash dialog. Each resolves independently and correctly (deferred, cosmetic).
+- **Corrections to the checklist:**
+  - Row 14 used `adb shell content update … --bind is_trashed:i:1`, because the Files app had no trash action.
+  - Row 15's forced run needs the namespace on API 37: `adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler com.syes.mgalery <jobId>`.
+- **Not verified:**
+  - Row 20 needs a manual TalkBack check (adb can't drive TalkBack's actions menu).
+  - Drive delivery in row 5 (no account on the emulator). Messages received 1 and 3 images.
+- **Observations, deferred:**
+  - Batch Favorite gives no feedback (no snackbar or icon change), so un-favoriting an all-favorite selection is invisible.
+  - The bin hint "Emptied when you leave Veil" also shows when the bin only holds other apps' items, which are never auto-emptied.
+  - Deleting the last photo of a folder in the viewer lands on the empty folder instead of Albums.
+  - Restore all has no in-app confirmation, by design (it's undoable), and also restores items other apps trashed.
+  - The first drag with auto-scroll over uncached thumbnails janks on the emulator (38 % janky frames vs 3 % when cached), most likely thumbnail decoding.
+
