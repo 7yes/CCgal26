@@ -1,7 +1,9 @@
 package com.syes.mgalery
 
 import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -9,20 +11,35 @@ import coil3.request.crossfade
 import com.syes.mgalery.core.image.MediaThumbnailFetcher
 import com.syes.mgalery.core.image.MediaThumbnailKeyer
 import com.syes.mgalery.core.sync.MediaSyncObserver
+import com.syes.mgalery.core.trash.AutoEmptyCoordinator
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
 class VeilApp :
     Application(),
-    SingletonImageLoader.Factory {
+    SingletonImageLoader.Factory,
+    Configuration.Provider {
 
     @Inject
     lateinit var mediaSyncObserver: MediaSyncObserver
 
+    @Inject
+    lateinit var autoEmptyCoordinator: AutoEmptyCoordinator
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    /** WorkManager is initialized on demand with Hilt's factory (the default initializer is removed in the manifest). */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+
     override fun onCreate() {
         super.onCreate()
-        ProcessLifecycleOwner.get().lifecycle.addObserver(mediaSyncObserver)
+        ProcessLifecycleOwner.get().lifecycle.run {
+            addObserver(mediaSyncObserver)
+            addObserver(autoEmptyCoordinator)
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

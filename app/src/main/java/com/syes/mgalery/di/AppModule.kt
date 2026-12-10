@@ -7,12 +7,22 @@ import dagger.hilt.components.SingletonComponent
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
     @Provides
     fun provideClock(): Clock = SystemZoneClock
+
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun provideApplicationScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default)
 }
 
 /** Like Clock.systemDefaultZone(), but follows time-zone changes made while the app runs. */

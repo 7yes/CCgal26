@@ -25,6 +25,12 @@ class FakeTrashRepository : TrashRepository {
 
     val completed = mutableListOf<Pair<ConsentRequest, Boolean>>()
 
+    /** Runs at the start of [requestAutoEmpty] (e.g. to hold the bin re-read in progress). */
+    var onRequestAutoEmpty: suspend () -> Unit = {}
+
+    /** Runs at the start of [complete] (e.g. to hold a completion in progress). */
+    var onComplete: suspend () -> Unit = {}
+
     override fun pagedTrash(): Flow<PagingData<MediaItem>> = trashed.map { PagingData.from(it) }
 
     override fun trashCount(): Flow<Int> = trashed.map { it.size }
@@ -40,10 +46,13 @@ class FakeTrashRepository : TrashRepository {
 
     override suspend fun requestEmptyTrash() = request(ConsentKind.DELETE, binIds())
 
-    override suspend fun requestAutoEmpty() =
-        request(ConsentKind.DELETE, binIds().filter { it in trashedByVeil })
+    override suspend fun requestAutoEmpty(): ConsentRequest? {
+        onRequestAutoEmpty()
+        return request(ConsentKind.DELETE, binIds().filter { it in trashedByVeil })
+    }
 
     override suspend fun complete(request: ConsentRequest, granted: Boolean) {
+        onComplete()
         completed += request to granted
     }
 

@@ -28,6 +28,9 @@ class FakeMediaRepository : MediaRepository {
     var syncCount = 0
         private set
 
+    /** Runs inside [sync] before it counts (e.g. to hold a sync in progress). */
+    var onSync: suspend () -> Unit = {}
+
     override fun pagedMedia(filter: MediaFilter, startAt: Int): Flow<PagingData<MediaItem>> =
         items.map { list -> PagingData.from(list.filter { it.matches(filter) }) }
 
@@ -50,6 +53,7 @@ class FakeMediaRepository : MediaRepository {
         items.value.filter { it.id in mediaIds }.map { it.uri }
 
     override suspend fun sync() {
+        onSync()
         syncCount++
     }
 

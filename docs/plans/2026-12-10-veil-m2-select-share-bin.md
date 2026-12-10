@@ -6160,3 +6160,30 @@ The Phase A code differs from Tasks 3–7 above in these reviewed ways (the code
   - `MediaDao.addFavorite` is now only used by tests.
 - **For Phase B:** `complete()` and `requestAutoEmpty()` take the syncer mutex, so they can wait behind a long first scan. Never block the UI on them.
 
+## Amendments from the Phase B code review (applied 2026-12-10)
+
+- **Share is capped and can't crash.** `Context.shareImages` returns `ShareResult { SHARED, NOTHING, TOO_MANY, FAILED }`:
+  - An empty list starts nothing.
+  - More than `MAX_SHARE_COUNT` (500) pictures are refused before the Sharesheet. Every URI travels three times in one Binder transaction, so thousands of them would throw `TransactionTooLargeException`.
+  - `ActivityNotFoundException` and any other `RuntimeException` are logged and turn into `FAILED`.
+  - `rememberImageSharer` shows the new `share_too_many` plural or `share_no_app`.
+  - The ClipData is labelled `image/*` (not `text/uri-list`).
+- **`TrashActions` stays busy until `completeConsent` has finished** (`busy` is reset in a `finally`). Completion can wait behind the syncer mutex, and until then a second tap must not build a duplicate request.
+- **`AutoEmptyCoordinator` guards `foreground` and the publish of `pending` with one lock.** If the app left between "still in the foreground?" and the publish, a stale request could launch on the next return without a fresh re-read.
+- **Extra tests:**
+  - `ShareImagesTest`: clip MIME, nothing, too many, shared, failed.
+  - `TrashActionsTest`: restore and delete messages, waiting for completion, a null build frees busy.
+  - `AutoEmptyCoordinatorTest`: declined, a result without `take`, leaving during the re-read, the scheduler wiring.
+  - `MediaSyncObserverTest`: stop stops listening.
+  - `FakeTrashRepository` gained `onRequestAutoEmpty` / `onComplete` hooks.
+- **For Phase C (applied in Tasks 11–13):** clear the selection as soon as `ConsentResult(granted = true)` arrives. The message still waits for completion, because Undo needs the re-read state.
+- **Deferred:**
+  - Two auto-empty dialogs can stack (leave with the dialog up, return after 5 minutes). Overwriting `inFlight` is benign. Refusing instead could block auto-empty for the rest of the process if a result were never delivered.
+  - The on-open auto-empty dialog can stack on a user's own trash dialog. Watch for it in the device check.
+  - Process death while a dialog is up loses the snackbar and `complete()`. The ON_START sync reconciles the index.
+  - Back-to-back ON_STARTs queue cheap incremental syncs behind a long one.
+  - ProcessLifecycleOwner's ON_STOP comes about 700 ms after pause, so swiping Veil away instantly may not record `leftAt` (safe: the bin is kept).
+  - Snackbars and their Undo are cancelled by rotation or navigation (Route scope).
+  - Undo is ignored while another request is in flight.
+  - A `LaunchConsent` buffered while its Route isn't composed launches when it comes back.
+
