@@ -25,6 +25,13 @@ class HomeViewModelTest {
     private fun viewModel() = HomeViewModel(GetMediaAccess(access), SyncMedia(media))
 
     @Test
+    fun `access is known before the first resume`() = runTest {
+        // Home fades in (STARTED, not yet RESUMED) right after onboarding: it must not render blank.
+        assertEquals(MediaAccess.FULL, viewModel().state.value.access)
+        assertEquals(1, media.syncCount)
+    }
+
+    @Test
     fun `first resume records access and syncs`() = runTest {
         val viewModel = viewModel()
         viewModel.onIntent(Intent.Resumed)

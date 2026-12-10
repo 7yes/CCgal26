@@ -18,6 +18,11 @@ class HomeViewModel @Inject constructor(
     private val syncMedia: SyncMedia,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
+    init {
+        // Read it now: Home is only RESUMED after its enter transition, and must not fade in blank.
+        refreshAccess()
+    }
+
     override fun handleIntent(intent: Intent) {
         when (intent) {
             Intent.Resumed -> refreshAccess()

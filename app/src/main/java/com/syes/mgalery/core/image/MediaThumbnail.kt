@@ -3,6 +3,7 @@ package com.syes.mgalery.core.image
 import android.graphics.Bitmap
 import android.os.CancellationSignal
 import android.util.Size
+import androidx.core.graphics.scale
 import androidx.core.net.toUri
 import coil3.ImageLoader
 import coil3.asImage
@@ -27,6 +28,9 @@ import kotlinx.coroutines.launch
  * is the same for any cell size and Coil reuses it everywhere.
  */
 data class MediaThumbnail(val uri: String)
+
+/** Memory-cache key of a grid thumbnail; the viewer uses it as its placeholder while the full image loads. */
+fun thumbnailCacheKey(mediaId: Long): String = "thumb-$mediaId"
 
 class MediaThumbnailFetcher(private val data: MediaThumbnail, private val options: Options) :
     Fetcher {
@@ -67,7 +71,7 @@ class MediaThumbnailFetcher(private val data: MediaThumbnail, private val option
             val scale = MAX_SHORT_EDGE_PX.toFloat() / shortEdge
             val width = max(1, (bitmap.width * scale).roundToInt())
             val height = max(1, (bitmap.height * scale).roundToInt())
-            val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+            val scaled = bitmap.scale(width, height)
             if (scaled !== bitmap) {
                 bitmap.recycle()
                 bitmap = scaled

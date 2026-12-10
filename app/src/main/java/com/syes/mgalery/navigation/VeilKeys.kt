@@ -1,0 +1,59 @@
+package com.syes.mgalery.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import androidx.navigation3.runtime.NavKey
+import com.syes.mgalery.R
+import com.syes.mgalery.domain.model.Album
+import com.syes.mgalery.domain.model.MediaFilter
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object OnboardingKey : NavKey
+
+@Serializable
+data object HomeKey : NavKey
+
+@Serializable
+data object SettingsKey : NavKey
+
+@Serializable
+data class AlbumKey(val album: AlbumRef) : NavKey
+
+@Serializable
+data class ViewerKey(val album: AlbumRef, val mediaId: Long) : NavKey
+
+@Serializable
+data class DetailsKey(val mediaId: Long) : NavKey
+
+/** Serializable album reference for keys; the domain [MediaFilter] stays free of serialization. */
+@Serializable
+sealed interface AlbumRef {
+    @Serializable
+    data object All : AlbumRef
+
+    @Serializable
+    data object Favorites : AlbumRef
+
+    @Serializable
+    data class Folder(val bucketId: Long, val name: String) : AlbumRef
+}
+
+fun AlbumRef.toFilter(): MediaFilter = when (this) {
+    AlbumRef.All -> MediaFilter.All
+    AlbumRef.Favorites -> MediaFilter.Favorites
+    is AlbumRef.Folder -> MediaFilter.Folder(bucketId)
+}
+
+fun Album.toRef(): AlbumRef = when (val albumFilter = filter) {
+    MediaFilter.All -> AlbumRef.All
+    MediaFilter.Favorites -> AlbumRef.Favorites
+    is MediaFilter.Folder -> AlbumRef.Folder(albumFilter.bucketId, name.orEmpty())
+}
+
+@Composable
+fun AlbumRef.title(): String = when (this) {
+    AlbumRef.All -> stringResource(R.string.album_all)
+    AlbumRef.Favorites -> stringResource(R.string.album_favorites)
+    is AlbumRef.Folder -> name
+}

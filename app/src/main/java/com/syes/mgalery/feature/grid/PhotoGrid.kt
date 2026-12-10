@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
 import com.syes.mgalery.R
+import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.designsystem.component.MediaThumbnailImage
 import com.syes.mgalery.designsystem.component.ShimmerBox
 import com.syes.mgalery.designsystem.component.rememberShimmerAlpha
@@ -110,8 +112,10 @@ fun PhotoGrid(
                         MediaThumbnailImage(
                             uri = photo.uri,
                             contentDescription = photo.name,
+                            memoryCacheKey = thumbnailCacheKey(photo.id),
                             modifier = Modifier
                                 .aspectRatio(1f)
+                                .sharedMediaElement(photo.id)
                                 .clickable(onClickLabel = openLabel) { onPhotoClick(photo) },
                         )
                     }

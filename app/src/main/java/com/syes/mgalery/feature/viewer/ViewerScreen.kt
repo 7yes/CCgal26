@@ -36,9 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,14 +52,21 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.syes.mgalery.R
+import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
@@ -122,10 +129,27 @@ fun ViewerScreen(
             ) { page ->
                 val media = photos[page]
                 if (media != null) {
+                    val context = LocalPlatformContext.current
+                    // The grid thumbnail shows right away while the full image loads, so the
+                    // shared-element morph never starts from an empty box.
+                    val model = remember(media.id, media.uri) {
+                        ImageRequest.Builder(context)
+                            .data(media.uri)
+                            .placeholderMemoryCacheKey(thumbnailCacheKey(media.id))
+                            .build()
+                    }
                     ZoomableAsyncImage(
-                        model = media.uri,
+                        model = model,
                         contentDescription = media.name,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (page == pagerState.settledPage) {
+                                    Modifier.sharedMediaElement(media.id)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         onClick = { onIntent(Intent.ToggleChrome) },
                     )
                 }
@@ -220,19 +244,28 @@ private fun ImmersiveSystemBars(visible: Boolean) {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
     val lightBars by rememberUpdatedState(MaterialTheme.colorScheme.background.luminance() > 0.5f)
-    DisposableEffect(window, view) {
+    val currentVisible by rememberUpdatedState(visible)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleStartEffect(window, view) {
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightStatusBars = false
         controller.isAppearanceLightNavigationBars = false
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        onDispose {
+        if (currentVisible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onStopOrDispose {
             controller.show(WindowInsetsCompat.Type.systemBars())
             controller.isAppearanceLightStatusBars = lightBars
             controller.isAppearanceLightNavigationBars = lightBars
         }
     }
     LaunchedEffect(window, view, visible) {
+        // A tap on the closing viewer must not hide the bars again after onStop restored them.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
         if (visible) {
             controller.show(WindowInsetsCompat.Type.systemBars())

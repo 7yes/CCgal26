@@ -5877,3 +5877,16 @@ The Phase A code diverges from Tasks 5–8 above in these reviewed ways (the cod
 - **Accessibility:** "Open" click label on thumbnails, `selectableGroup` for the theme radios, `Role.Button` on album cards.
 - **For Task 18:** the Viewer's Close/back pops the viewer entry and everything above it (e.g. an open Details sheet).
 - **Deferred:** atomic favorite toggle; an accessible alternative to pinch for grid density.
+
+## Amendments from the Phase D review and device check (applied 2026-12-10)
+
+- **Back stack:**
+  - Every back action pops its own entry: `popThrough(key)` for the Album, Settings and Viewer back buttons, which also closes a Details sheet above the viewer. NavDisplay's `onBack` keeps `removeLastOrNull()`. A double tap on a back arrow used to empty the stack and crash.
+  - Navigation pushes run only while the entry is RESUMED (`rememberNavigationGuard`), so quick taps during a transition can't stack two viewers.
+  - `push`/`popThrough` are `internal` and covered by `BackStackOpsTest`.
+- **Details sheet:** opens fully (`skipPartiallyExpanded = true`), so one Back closes it. Light status-bar icons over the viewer; nav-bar icons follow the theme.
+- **Viewer:** immersive setup/restore uses `LifecycleStartEffect`, so the bars return as soon as the viewer is popped; chrome toggles are ignored once it's stopped. The full image uses the grid thumbnail (`thumbnailCacheKey`) as its placeholder, so the morph never shows an empty box.
+- **Home** reads the access level in `init`, so it doesn't fade in blank after onboarding.
+- **Lint:** ktlint-gradle 15.0.1, KTX `Bitmap.scale`, unused `veil_violet`/`veil_amber` removed (0 errors; only the Gradle 9.9.4 notice remains).
+- **Tried and reverted:** drawing the bars in the shared-transition overlay (they stopped fading with their screen).
+- **Deferred:** the morphing photo briefly draws over bars and chrome; the grid doesn't scroll to the photo you return from; `rememberModalBottomSheetState` is deprecated in material3 1.5.0 (copied from the recipe).

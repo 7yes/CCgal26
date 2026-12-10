@@ -2,11 +2,10 @@ package com.syes.mgalery
 
 import android.os.Bundle
 import androidx.activity.viewModels
-import androidx.compose.ui.res.stringResource
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import com.syes.mgalery.core.ui.setVeilContent
-import com.syes.mgalery.designsystem.component.VeilPlaceholder
+import com.syes.mgalery.navigation.VeilNavigation
 import dagger.hilt.android.AndroidEntryPoint
 
 /** Veil gallery entry point. `FragmentActivity` because BiometricPrompt (M4) requires it. */
@@ -19,11 +18,8 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { shellViewModel.settings.value == null }
-        setVeilContent(shellViewModel) {
-            VeilPlaceholder(
-                title = stringResource(R.string.app_name),
-                subtitle = stringResource(R.string.onboarding_photos_body),
-            )
+        setVeilContent(shellViewModel) { settings ->
+            VeilNavigation(onboardingDone = settings.onboardingDone)
         }
     }
 }
