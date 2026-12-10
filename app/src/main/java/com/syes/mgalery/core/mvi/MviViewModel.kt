@@ -24,9 +24,8 @@ interface UiEffect
  * MVI base: the screen state is a single [StateFlow], [onIntent] is the only input,
  * and effects are delivered exactly once through a buffered channel.
  */
-abstract class MviViewModel<S : UiState, I : UiIntent, E : UiEffect>(
-    initialState: S,
-) : ViewModel() {
+abstract class MviViewModel<S : UiState, I : UiIntent, E : UiEffect>(initialState: S) :
+    ViewModel() {
 
     private val _state = MutableStateFlow(initialState)
     val state: StateFlow<S> = _state.asStateFlow()

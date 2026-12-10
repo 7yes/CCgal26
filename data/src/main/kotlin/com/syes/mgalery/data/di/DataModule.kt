@@ -2,10 +2,23 @@ package com.syes.mgalery.data.di
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.room.Room
+import com.syes.mgalery.data.access.AndroidMediaAccessRepository
+import com.syes.mgalery.data.db.MediaDao
+import com.syes.mgalery.data.db.VeilDatabase
+import com.syes.mgalery.data.media.RoomMediaRepository
 import com.syes.mgalery.data.settings.DataStoreSettingsRepository
+import com.syes.mgalery.data.sync.AndroidMediaStoreSource
+import com.syes.mgalery.data.sync.DataStoreSyncStateStore
+import com.syes.mgalery.data.sync.MediaStoreSource
+import com.syes.mgalery.data.sync.SyncStateStore
+import com.syes.mgalery.domain.repository.MediaAccessRepository
+import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.repository.SettingsRepository
 import dagger.Binds
 import dagger.Module
@@ -17,11 +30,22 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-object DataStoreModule {
+object StorageModule {
     @Provides
     @Singleton
     fun providePreferencesDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
-        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("veil_settings") }
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            produceFile = { context.preferencesDataStoreFile("veil_settings") },
+        )
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): VeilDatabase =
+        Room.databaseBuilder(context, VeilDatabase::class.java, "veil.db").build()
+
+    @Provides
+    fun provideMediaDao(database: VeilDatabase): MediaDao = database.mediaDao()
 }
 
 @Module
@@ -30,4 +54,19 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: DataStoreSettingsRepository): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindMediaRepository(impl: RoomMediaRepository): MediaRepository
+
+    @Binds
+    abstract fun bindMediaAccessRepository(
+        impl: AndroidMediaAccessRepository,
+    ): MediaAccessRepository
+
+    @Binds
+    abstract fun bindMediaStoreSource(impl: AndroidMediaStoreSource): MediaStoreSource
+
+    @Binds
+    abstract fun bindSyncStateStore(impl: DataStoreSyncStateStore): SyncStateStore
 }

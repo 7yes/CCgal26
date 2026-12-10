@@ -80,11 +80,15 @@ fun VeilPlaceholder(
 @Preview(name = "Light")
 @Composable
 private fun VeilPlaceholderLightPreview() {
-    VeilTheme(darkTheme = false) { VeilPlaceholder("Veil", "Your private gallery is getting ready.") }
+    VeilTheme(darkTheme = false) {
+        VeilPlaceholder("Veil", "Your private gallery is getting ready.")
+    }
 }
 
 @Preview(name = "Dark")
 @Composable
 private fun VeilPlaceholderDarkPreview() {
-    VeilTheme(darkTheme = true) { VeilPlaceholder("Veil", "Your private gallery is getting ready.") }
+    VeilTheme(darkTheme = true) {
+        VeilPlaceholder("Veil", "Your private gallery is getting ready.")
+    }
 }

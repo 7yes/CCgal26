@@ -1,0 +1,54 @@
+package com.syes.mgalery.domain.model
+
+/**
+ * A picture from the local index. [takenAt] is epoch millis (date taken, else date added) and is
+ * the timeline order. [width]/[height] are as displayed (EXIF rotation applied).
+ */
+data class MediaItem(
+    val id: Long,
+    val uri: String,
+    val name: String,
+    val takenAt: Long,
+    val size: Long,
+    val width: Int,
+    val height: Int,
+    val mimeType: String,
+    val bucketId: Long,
+    val bucketName: String,
+    val isFavorite: Boolean,
+)
+
+/** Which pictures a grid or the viewer shows. */
+sealed interface MediaFilter {
+    data object All : MediaFilter
+    data object Favorites : MediaFilter
+    data class Folder(val bucketId: Long) : MediaFilter
+}
+
+/** An album tile. [name] is null for the built-in collections (the UI labels them). */
+data class Album(val filter: MediaFilter, val name: String?, val coverUri: String?, val count: Int)
+
+data class Albums(val all: Album, val favorites: Album, val folders: List<Album>)
+
+data class GeoPoint(val latitude: Double, val longitude: Double)
+
+/** File info plus EXIF; EXIF fields are null when missing or unreadable. */
+data class MediaDetails(
+    val name: String,
+    val relativePath: String?,
+    val size: Long,
+    val width: Int,
+    val height: Int,
+    val mimeType: String,
+    val takenAt: Long,
+    val make: String?,
+    val model: String?,
+    val iso: Int?,
+    val aperture: Double?,
+    val exposureSeconds: Double?,
+    val focalLengthMm: Double?,
+    val location: GeoPoint?,
+)
+
+/** How much of the photo library the user granted. */
+enum class MediaAccess { FULL, PARTIAL, NONE }

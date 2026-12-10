@@ -1,0 +1,145 @@
+package com.syes.mgalery.data.db
+
+import androidx.paging.PagingConfig
+import androidx.paging.PagingSource
+import androidx.paging.testing.TestPager
+import com.syes.mgalery.data.testing.inMemoryDatabase
+import com.syes.mgalery.data.testing.mediaEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MediaDaoTest {
+
+    private lateinit var db: VeilDatabase
+    private lateinit var dao: MediaDao
+
+    @Before
+    fun setUp() {
+        db = inMemoryDatabase()
+        dao = db.mediaDao()
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    @Test
+    fun `paged hides trashed and unavailable rows, newest first`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100),
+                mediaEntity(2, sortKey = 300),
+                mediaEntity(3, sortKey = 200, isTrashed = true),
+                mediaEntity(4, sortKey = 400, isAvailable = false),
+            ),
+        )
+        assertEquals(listOf(2L, 1L), dao.pageIds())
+    }
+
+    @Test
+    fun `folder and favorites filters`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, bucketId = 10),
+                mediaEntity(2, bucketId = 20),
+                mediaEntity(3, bucketId = 10),
+            ),
+        )
+        dao.addFavorite(FavoriteEntity(mediaId = 2, addedAt = 0))
+
+        assertEquals(listOf(3L, 1L), dao.pageIds(bucketId = 10))
+        assertEquals(listOf(2L), dao.pageIds(favoritesOnly = true))
+    }
+
+    @Test
+    fun `countBefore matches the paged order including ties`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, sortKey = 500),
+                mediaEntity(2, sortKey = 500),
+                mediaEntity(3, sortKey = 900),
+            ),
+        )
+        val order = dao.pageIds()
+
+        assertEquals(listOf(3L, 2L, 1L), order)
+        order.forEachIndexed { index, id ->
+            val row = checkNotNull(dao.get(id))
+            assertEquals(
+                index,
+                dao.countBefore(
+                    bucketId = null,
+                    favoritesOnly = false,
+                    sortKey = row.sortKey,
+                    id = row.id,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `folders count visible photos and use the newest as cover`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100, bucketId = 10, bucketName = "Camera"),
+                mediaEntity(2, sortKey = 300, bucketId = 10, bucketName = "Camera"),
+                mediaEntity(
+                    3,
+                    sortKey = 900,
+                    bucketId = 10,
+                    bucketName = "Camera",
+                    isTrashed = true,
+                ),
+                mediaEntity(4, sortKey = 200, bucketId = 20, bucketName = "WhatsApp"),
+            ),
+        )
+        val folders = dao.folders().first()
+
+        assertEquals(listOf(10L, 20L), folders.map { it.bucketId })
+        assertEquals(2, folders[0].count)
+        assertEquals(mediaEntity(2).uri, folders[0].coverUri)
+    }
+
+    @Test
+    fun `collection summary counts all and favorites`() = runTest {
+        dao.upsert(listOf(mediaEntity(1, sortKey = 100), mediaEntity(2, sortKey = 200)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        assertEquals(
+            CollectionRow(count = 2, coverUri = mediaEntity(2).uri, latest = 200),
+            dao.collection(favoritesOnly = false).first(),
+        )
+        assertEquals(
+            CollectionRow(count = 1, coverUri = mediaEntity(1).uri, latest = 100),
+            dao.collection(favoritesOnly = true).first(),
+        )
+    }
+
+    @Test
+    fun `upsert keeps favorites and delete cascades to them`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.upsert(listOf(mediaEntity(1).copy(name = "renamed.jpg")))
+        assertTrue(dao.isFavorite(1))
+
+        dao.delete(listOf(1))
+        assertFalse(dao.isFavorite(1))
+    }
+
+    private suspend fun MediaDao.pageIds(
+        bucketId: Long? = null,
+        favoritesOnly: Boolean = false,
+    ): List<Long> {
+        val page = TestPager(PagingConfig(pageSize = 50), paged(bucketId, favoritesOnly)).refresh()
+        return (page as PagingSource.LoadResult.Page).data.map { it.media.id }
+    }
+}

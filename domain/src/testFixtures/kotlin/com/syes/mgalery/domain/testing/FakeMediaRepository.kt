@@ -1,0 +1,67 @@
+package com.syes.mgalery.domain.testing
+
+import androidx.paging.PagingData
+import com.syes.mgalery.domain.model.Album
+import com.syes.mgalery.domain.model.Albums
+import com.syes.mgalery.domain.model.MediaDetails
+import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.repository.MediaRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+/** In-memory repository; [items] are assumed to be in timeline order already. */
+class FakeMediaRepository : MediaRepository {
+    val items = MutableStateFlow<List<MediaItem>>(emptyList())
+    val albumsState = MutableStateFlow(
+        Albums(
+            all = Album(MediaFilter.All, name = null, coverUri = null, count = 0),
+            favorites = Album(MediaFilter.Favorites, name = null, coverUri = null, count = 0),
+            folders = emptyList(),
+        ),
+    )
+    val detailsById = mutableMapOf<Long, MediaDetails>()
+    val changes = MutableSharedFlow<Unit>()
+    var syncCount = 0
+        private set
+
+    override fun pagedMedia(filter: MediaFilter, startAt: Int): Flow<PagingData<MediaItem>> =
+        items.map { list -> PagingData.from(list.filter { it.matches(filter) }) }
+
+    override fun albums(): Flow<Albums> = albumsState
+
+    override suspend fun positionOf(filter: MediaFilter, mediaId: Long): Int? = items.value.filter {
+        it.matches(filter)
+    }.indexOfFirst { it.id == mediaId }.takeIf { it >= 0 }
+
+    override suspend fun details(mediaId: Long): MediaDetails? = detailsById[mediaId]
+
+    override suspend fun setFavorite(mediaId: Long, favorite: Boolean) {
+        items.update { list ->
+            list.map {
+                if (it.id ==
+                    mediaId
+                ) {
+                    it.copy(isFavorite = favorite)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    override suspend fun sync() {
+        syncCount++
+    }
+
+    override fun externalChanges(): Flow<Unit> = changes
+
+    private fun MediaItem.matches(filter: MediaFilter): Boolean = when (filter) {
+        MediaFilter.All -> true
+        MediaFilter.Favorites -> isFavorite
+        is MediaFilter.Folder -> bucketId == filter.bucketId
+    }
+}

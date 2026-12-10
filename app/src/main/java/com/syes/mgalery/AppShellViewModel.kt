@@ -12,9 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 
 /** App-wide settings for an activity shell; `null` until the first value is loaded (keeps the splash up). */
 @HiltViewModel
-class AppShellViewModel @Inject constructor(
-    observeAppSettings: ObserveAppSettings,
-) : ViewModel() {
+class AppShellViewModel @Inject constructor(observeAppSettings: ObserveAppSettings) : ViewModel() {
     val settings: StateFlow<AppSettings?> = observeAppSettings()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
