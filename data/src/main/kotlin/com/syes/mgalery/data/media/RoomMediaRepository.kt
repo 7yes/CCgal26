@@ -1,12 +1,10 @@
 package com.syes.mgalery.data.media
 
-import android.database.sqlite.SQLiteConstraintException
 import android.util.Log
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
-import com.syes.mgalery.data.db.FavoriteEntity
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.MediaSyncer
@@ -80,17 +78,13 @@ class RoomMediaRepository @Inject constructor(
         return withContext(Dispatchers.IO) { detailsReader.read(entity) }
     }
 
-    override suspend fun setFavorite(mediaId: Long, favorite: Boolean) {
-        if (!favorite) {
-            dao.removeFavorite(mediaId)
-            return
-        }
-        try {
-            dao.addFavorite(FavoriteEntity(mediaId = mediaId, addedAt = System.currentTimeMillis()))
-        } catch (e: SQLiteConstraintException) {
-            Log.w(TAG, "Picture $mediaId left the index before it could be favorited", e)
-        }
+    override suspend fun toggleFavorites(mediaIds: List<Long>) {
+        if (mediaIds.isNotEmpty()) dao.toggleFavorites(mediaIds, System.currentTimeMillis())
     }
+
+    // One query keeps the newest-first order; selections stay far below SQLite's 32,766-parameter
+    // limit (API 35+), as in toggleFavorites.
+    override suspend fun urisOf(mediaIds: List<Long>): List<String> = dao.visibleUris(mediaIds)
 
     override suspend fun sync() {
         try {

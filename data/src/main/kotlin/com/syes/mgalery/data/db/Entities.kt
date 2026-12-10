@@ -66,3 +66,24 @@ data class FolderRow(
 )
 
 data class CollectionRow(val count: Int, val coverUri: String?, val latest: Long?)
+
+/**
+ * Pictures Veil itself moved to the bin: the only ones auto-empty may delete (spec §3.2).
+ * Written after MediaStore confirms the trash, pruned once a picture leaves the bin.
+ */
+@Entity(
+    tableName = "trash_log",
+    foreignKeys = [
+        ForeignKey(
+            entity = MediaEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mediaId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class TrashLogEntity(@PrimaryKey val mediaId: Long, val trashedAt: Long)
+
+data class MediaUri(val id: Long, val uri: String)
+
+data class MediaVolume(val id: Long, val volumeName: String)

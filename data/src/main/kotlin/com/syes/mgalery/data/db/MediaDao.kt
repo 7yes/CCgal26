@@ -5,6 +5,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -58,8 +59,40 @@ interface MediaDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addFavorite(favorite: FavoriteEntity)
 
-    @Query("DELETE FROM favorites WHERE mediaId = :mediaId")
-    suspend fun removeFavorite(mediaId: Long)
+    @Query("SELECT COUNT(*) FROM media WHERE id IN (:ids)")
+    suspend fun countExisting(ids: List<Long>): Int
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE mediaId IN (:ids)")
+    suspend fun countFavorites(ids: List<Long>): Int
+
+    // INSERT … SELECT: IDs that left the index are skipped (OR IGNORE doesn't cover FK failures).
+    @Query(
+        "INSERT OR IGNORE INTO favorites (mediaId, addedAt) " +
+            "SELECT id, :now FROM media WHERE id IN (:ids)",
+    )
+    suspend fun addFavorites(ids: List<Long>, now: Long)
+
+    @Query("DELETE FROM favorites WHERE mediaId IN (:ids)")
+    suspend fun removeFavorites(ids: List<Long>)
+
+    /**
+     * Favorites every existing picture in [ids], or removes them all when every one already is.
+     * Selections stay far below SQLite's 32,766-parameter limit (API 35+), so no chunking.
+     */
+    @Transaction
+    suspend fun toggleFavorites(ids: List<Long>, now: Long) {
+        if (countFavorites(ids) < countExisting(ids)) {
+            addFavorites(ids, now)
+        } else {
+            removeFavorites(ids)
+        }
+    }
+
+    @Query(
+        "SELECT m.uri FROM media m WHERE m.id IN (:ids) AND $VISIBLE " +
+            "ORDER BY m.sortKey DESC, m.id DESC",
+    )
+    suspend fun visibleUris(ids: List<Long>): List<String>
 
     // --- Sync. Upsert (INSERT … ON CONFLICT UPDATE), never REPLACE:
     // REPLACE deletes first and would cascade favorites.
@@ -69,6 +102,9 @@ interface MediaDao {
 
     @Query("SELECT id FROM media WHERE volumeName = :volume")
     suspend fun idsIn(volume: String): List<Long>
+
+    @Query("SELECT id, volumeName FROM media WHERE id IN (:ids)")
+    suspend fun volumesOf(ids: List<Long>): List<MediaVolume>
 
     @Query("DELETE FROM media WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)

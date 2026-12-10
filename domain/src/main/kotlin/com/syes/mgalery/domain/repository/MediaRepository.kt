@@ -18,7 +18,11 @@ interface MediaRepository {
 
     suspend fun details(mediaId: Long): MediaDetails?
 
-    suspend fun setFavorite(mediaId: Long, favorite: Boolean)
+    /** Favorites every picture in [mediaIds], or un-favorites them all when every one already is (atomic). */
+    suspend fun toggleFavorites(mediaIds: List<Long>)
+
+    /** Content URIs of the visible pictures among [mediaIds], newest first (for sharing). */
+    suspend fun urisOf(mediaIds: List<Long>): List<String>
 
     /** Mirrors MediaStore into the local index. Never throws (except cancellation); failures keep the last good index. */
     suspend fun sync()

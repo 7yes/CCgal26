@@ -28,7 +28,15 @@ class GetMediaDetails @Inject constructor(private val repository: MediaRepositor
 }
 
 class ToggleFavorite @Inject constructor(private val repository: MediaRepository) {
-    suspend operator fun invoke(item: MediaItem) = repository.setFavorite(item.id, !item.isFavorite)
+    /** Favorites all of [mediaIds], or un-favorites them when all already are. */
+    suspend operator fun invoke(mediaIds: Collection<Long>) {
+        if (mediaIds.isNotEmpty()) repository.toggleFavorites(mediaIds.toList())
+    }
+}
+
+class GetMediaUris @Inject constructor(private val repository: MediaRepository) {
+    suspend operator fun invoke(mediaIds: Collection<Long>): List<String> =
+        if (mediaIds.isEmpty()) emptyList() else repository.urisOf(mediaIds.toList())
 }
 
 class SyncMedia @Inject constructor(private val repository: MediaRepository) {

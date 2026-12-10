@@ -39,19 +39,15 @@ class FakeMediaRepository : MediaRepository {
 
     override suspend fun details(mediaId: Long): MediaDetails? = detailsById[mediaId]
 
-    override suspend fun setFavorite(mediaId: Long, favorite: Boolean) {
+    override suspend fun toggleFavorites(mediaIds: List<Long>) {
         items.update { list ->
-            list.map {
-                if (it.id ==
-                    mediaId
-                ) {
-                    it.copy(isFavorite = favorite)
-                } else {
-                    it
-                }
-            }
+            val favorite = list.any { it.id in mediaIds && !it.isFavorite }
+            list.map { if (it.id in mediaIds) it.copy(isFavorite = favorite) else it }
         }
     }
+
+    override suspend fun urisOf(mediaIds: List<Long>): List<String> =
+        items.value.filter { it.id in mediaIds }.map { it.uri }
 
     override suspend fun sync() {
         syncCount++

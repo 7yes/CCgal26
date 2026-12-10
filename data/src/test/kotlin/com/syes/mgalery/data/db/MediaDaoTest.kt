@@ -135,6 +135,47 @@ class MediaDaoTest {
         assertFalse(dao.isFavorite(1))
     }
 
+    @Test
+    fun `toggleFavorites favorites all unless all already are`() = runTest {
+        dao.upsert(listOf(mediaEntity(1), mediaEntity(2)))
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+
+        dao.toggleFavorites(listOf(1, 2), now = 5)
+        assertTrue(dao.isFavorite(1))
+        assertTrue(dao.isFavorite(2))
+
+        dao.toggleFavorites(listOf(1, 2), now = 6)
+        assertFalse(dao.isFavorite(1))
+        assertFalse(dao.isFavorite(2))
+    }
+
+    @Test
+    fun `toggleFavorites ignores pictures that left the index`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+
+        dao.toggleFavorites(listOf(1, 99), now = 5)
+
+        assertTrue(dao.isFavorite(1))
+        assertFalse(dao.isFavorite(99))
+    }
+
+    @Test
+    fun `visibleUris skips trashed and unavailable pictures, newest first`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100),
+                mediaEntity(2, sortKey = 200),
+                mediaEntity(3, isTrashed = true),
+                mediaEntity(4, isAvailable = false),
+            ),
+        )
+
+        assertEquals(
+            listOf(mediaEntity(2).uri, mediaEntity(1).uri),
+            dao.visibleUris(listOf(1, 2, 3, 4)),
+        )
+    }
+
     private suspend fun MediaDao.pageIds(
         bucketId: Long? = null,
         favoritesOnly: Boolean = false,

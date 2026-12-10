@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.syes.mgalery.data.access.AndroidMediaAccessRepository
 import com.syes.mgalery.data.db.MediaDao
+import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.media.RoomMediaRepository
 import com.syes.mgalery.data.settings.DataStoreSettingsRepository
@@ -17,9 +18,19 @@ import com.syes.mgalery.data.sync.AndroidMediaStoreSource
 import com.syes.mgalery.data.sync.DataStoreSyncStateStore
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.SyncStateStore
+import com.syes.mgalery.data.trash.ConsentRequestFactory
+import com.syes.mgalery.data.trash.DataStoreAutoEmptyRepository
+import com.syes.mgalery.data.trash.MediaStoreConsentRequestFactory
+import com.syes.mgalery.data.trash.PendingIntentSilentSender
+import com.syes.mgalery.data.trash.RoomTrashRepository
+import com.syes.mgalery.data.trash.SilentConsentSender
+import com.syes.mgalery.data.trash.WorkManagerAutoEmptyScheduler
+import com.syes.mgalery.domain.repository.AutoEmptyRepository
+import com.syes.mgalery.domain.repository.AutoEmptyScheduler
 import com.syes.mgalery.domain.repository.MediaAccessRepository
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.repository.SettingsRepository
+import com.syes.mgalery.domain.repository.TrashRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -46,6 +57,9 @@ object StorageModule {
 
     @Provides
     fun provideMediaDao(database: VeilDatabase): MediaDao = database.mediaDao()
+
+    @Provides
+    fun provideTrashDao(database: VeilDatabase): TrashDao = database.trashDao()
 }
 
 @Module
@@ -69,4 +83,22 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSyncStateStore(impl: DataStoreSyncStateStore): SyncStateStore
+
+    @Binds
+    @Singleton
+    abstract fun bindTrashRepository(impl: RoomTrashRepository): TrashRepository
+
+    @Binds
+    abstract fun bindConsentRequestFactory(
+        impl: MediaStoreConsentRequestFactory,
+    ): ConsentRequestFactory
+
+    @Binds
+    abstract fun bindAutoEmptyRepository(impl: DataStoreAutoEmptyRepository): AutoEmptyRepository
+
+    @Binds
+    abstract fun bindAutoEmptyScheduler(impl: WorkManagerAutoEmptyScheduler): AutoEmptyScheduler
+
+    @Binds
+    abstract fun bindSilentConsentSender(impl: PendingIntentSilentSender): SilentConsentSender
 }

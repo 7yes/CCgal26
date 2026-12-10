@@ -52,8 +52,12 @@ class ViewerViewModel @AssistedInject constructor(
     override fun handleIntent(intent: Intent) {
         when (intent) {
             Intent.ToggleChrome -> reduce { copy(chromeVisible = !chromeVisible) }
-            is Intent.ToggleFavorite -> viewModelScope.launch { toggleFavorite(intent.media) }
+
+            is Intent.ToggleFavorite ->
+                viewModelScope.launch { toggleFavorite(listOf(intent.media.id)) }
+
             is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
+
             Intent.ListEmptied -> emit(Effect.Close)
         }
     }
