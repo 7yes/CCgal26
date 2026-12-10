@@ -18,6 +18,9 @@ data object HomeKey : NavKey
 data object SettingsKey : NavKey
 
 @Serializable
+data object BinKey : NavKey
+
+@Serializable
 data class AlbumKey(val album: AlbumRef) : NavKey
 
 @Serializable

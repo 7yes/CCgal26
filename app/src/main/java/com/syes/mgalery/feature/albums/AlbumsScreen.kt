@@ -15,13 +15,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -38,6 +44,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -58,6 +65,7 @@ import com.syes.mgalery.feature.albums.AlbumsContract.State
 @Composable
 fun AlbumsRoute(
     onOpenAlbum: (Album) -> Unit,
+    onOpenBin: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
     banner: @Composable () -> Unit = {},
@@ -68,6 +76,7 @@ fun AlbumsRoute(
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is Effect.OpenAlbum -> onOpenAlbum(effect.album)
+            Effect.OpenBin -> onOpenBin()
         }
     }
     AlbumsScreen(
@@ -104,13 +113,13 @@ fun AlbumsScreen(
     ) { padding ->
         Column(Modifier.padding(padding)) {
             banner()
-            state.albums?.let { albums -> AlbumsGrid(albums, onIntent) }
+            state.albums?.let { albums -> AlbumsGrid(albums, state.binCount, onIntent) }
         }
     }
 }
 
 @Composable
-private fun AlbumsGrid(albums: Albums, onIntent: (Intent) -> Unit) {
+private fun AlbumsGrid(albums: Albums, binCount: Int, onIntent: (Intent) -> Unit) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 150.dp),
         contentPadding = PaddingValues(16.dp),
@@ -128,6 +137,7 @@ private fun AlbumsGrid(albums: Albums, onIntent: (Intent) -> Unit) {
                 onIntent(Intent.AlbumClicked(albums.favorites))
             }
         }
+        item(key = "bin") { BinCard(binCount) { onIntent(Intent.BinClicked) } }
         fullWidth { SectionTitle(stringResource(R.string.albums_folders)) }
         if (albums.folders.isEmpty()) {
             fullWidth {
@@ -147,15 +157,9 @@ private fun AlbumsGrid(albums: Albums, onIntent: (Intent) -> Unit) {
 private fun LazyGridScope.fullWidth(content: @Composable LazyGridItemScope.() -> Unit) =
     item(span = { GridItemSpan(maxLineSpan) }, content = content)
 
-/** 16 dp card: cover photo with a bottom scrim holding the name and count (spec §6.4). */
 @Composable
 private fun AlbumCard(title: String, album: Album, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .aspectRatio(1f)
-            .clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
+    AlbumTile(title = title, count = album.count, onClick = onClick) {
         val cover = album.coverUri
         if (cover != null) {
             MediaThumbnailImage(
@@ -166,6 +170,57 @@ private fun AlbumCard(title: String, album: Album, onClick: () -> Unit) {
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
         }
+    }
+}
+
+private const val BADGE_MAX_COUNT = 999
+
+/** Recycle bin collection (spec §6.3): an icon with a badge counting what is in the bin. */
+@Composable
+private fun BinCard(count: Int, onClick: () -> Unit) {
+    AlbumTile(title = stringResource(R.string.bin_title), count = count, onClick = onClick) {
+        Box(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            BadgedBox(
+                badge = {
+                    if (count > 0) {
+                        // Decorative: TalkBack reads the count under the title.
+                        Badge(Modifier.clearAndSetSemantics {}) {
+                            Text(
+                                if (count > BADGE_MAX_COUNT) "$BADGE_MAX_COUNT+" else "$count",
+                            )
+                        }
+                    }
+                },
+            ) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 16 dp card: [cover] with a bottom scrim holding the name and the count (spec §6.4). */
+@Composable
+private fun AlbumTile(
+    title: String,
+    count: Int,
+    onClick: () -> Unit,
+    cover: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        cover()
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -185,7 +240,7 @@ private fun AlbumCard(title: String, album: Album, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                pluralStringResource(R.plurals.album_count, album.count, album.count),
+                pluralStringResource(R.plurals.album_count, count, count),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.85f),
             )
@@ -204,5 +259,5 @@ private fun AlbumsScreenPreview() {
             Album(MediaFilter.Folder(2), name = "WhatsApp Images", coverUri = null, count = 224),
         ),
     )
-    VeilTheme { AlbumsScreen(state = State(albums), onIntent = {}) }
+    VeilTheme { AlbumsScreen(state = State(albums, binCount = 3), onIntent = {}) }
 }

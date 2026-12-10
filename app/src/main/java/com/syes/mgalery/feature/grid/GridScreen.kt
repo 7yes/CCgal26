@@ -1,19 +1,28 @@
 package com.syes.mgalery.feature.grid
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -25,11 +34,16 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.syes.mgalery.R
+import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
+import com.syes.mgalery.core.share.rememberImageSharer
+import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.designsystem.component.EmptyState
+import com.syes.mgalery.designsystem.component.SelectionTopBar
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.policy.TimelineGroup
 import com.syes.mgalery.feature.grid.GridContract.Effect
 import com.syes.mgalery.feature.grid.GridContract.Intent
@@ -54,6 +68,14 @@ fun GridRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos = viewModel.photos.collectAsLazyPagingItems()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val share = rememberImageSharer(snackbarHostState)
+    val showMessage = rememberTrashMessages(snackbarHostState) { mediaIds ->
+        viewModel.onIntent(Intent.UndoTrash(mediaIds))
+    }
+    val launchConsent = rememberConsentLauncher { granted ->
+        viewModel.onIntent(Intent.ConsentResult(granted))
+    }
     LifecycleResumeEffect(viewModel) {
         viewModel.onIntent(Intent.Resumed)
         onPauseOrDispose { }
@@ -62,6 +84,9 @@ fun GridRoute(
         when (effect) {
             is Effect.OpenViewer -> onOpenViewer(effect.mediaId)
             Effect.RefreshPhotos -> photos.refresh()
+            is Effect.Share -> share(effect.uris)
+            is Effect.LaunchConsent -> launchConsent(effect.request)
+            is Effect.ShowMessage -> showMessage(effect.message)
         }
     }
     GridScreen(
@@ -74,6 +99,7 @@ fun GridRoute(
         actions = actions,
         banner = banner,
         contentWindowInsets = contentWindowInsets,
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -89,18 +115,49 @@ fun GridScreen(
     actions: @Composable RowScope.() -> Unit = {},
     banner: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    BackHandler(enabled = state.selecting) { onIntent(Intent.ClearSelection) }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text(title) },
-                navigationIcon = navigationIcon,
-                actions = actions,
-                scrollBehavior = scrollBehavior,
-            )
+            // Both bars share scrollBehavior: the swap keeps the height, the grid doesn't move.
+            if (state.selecting) {
+                SelectionTopBar(
+                    count = state.selection.size,
+                    onClear = { onIntent(Intent.ClearSelection) },
+                    scrollBehavior = scrollBehavior,
+                ) {
+                    IconButton(onClick = { onIntent(Intent.ShareSelected) }) {
+                        Icon(
+                            Icons.Outlined.Share,
+                            contentDescription = stringResource(R.string.action_share),
+                        )
+                    }
+                    IconButton(onClick = { onIntent(Intent.FavoriteSelected) }) {
+                        Icon(
+                            Icons.Outlined.FavoriteBorder,
+                            contentDescription = stringResource(R.string.action_favorite),
+                        )
+                    }
+                    IconButton(onClick = { onIntent(Intent.DeleteSelected) }) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = stringResource(R.string.action_delete),
+                        )
+                    }
+                }
+            } else {
+                LargeTopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = contentWindowInsets,
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -116,6 +173,8 @@ fun GridScreen(
                     columns = state.columns,
                     onColumnsChange = { onIntent(Intent.ColumnsChanged(it)) },
                     onPhotoClick = { onIntent(Intent.PhotoClicked(it.id)) },
+                    selection = state.selection,
+                    onSelectionChange = { onIntent(Intent.SelectionChanged(it)) },
                 )
             }
         }
@@ -137,3 +196,41 @@ private fun GridScreenPreview() {
         GridScreen(title = "Photos", state = State(columns = 3), photos = photos, onIntent = {})
     }
 }
+
+@PreviewLightDark
+@Composable
+private fun GridSelectionPreview() {
+    val photos = flowOf(
+        PagingData.from(
+            listOf<TimelineItem>(
+                TimelineItem.Header(TimelineGroup.Today, 1),
+                TimelineItem.Photo(previewPhoto(1)),
+                TimelineItem.Photo(previewPhoto(2)),
+                TimelineItem.Photo(previewPhoto(3)),
+            ),
+        ),
+    ).collectAsLazyPagingItems()
+    VeilTheme {
+        GridScreen(
+            title = "Photos",
+            state = State(columns = 3, selection = setOf(1L, 3L)),
+            photos = photos,
+            onIntent = {},
+        )
+    }
+}
+
+/** `:domain`'s `mediaItem` builder is a test fixture, invisible to main code. */
+internal fun previewPhoto(id: Long) = MediaItem(
+    id = id,
+    uri = "content://media/external_primary/images/media/$id",
+    name = "IMG_$id.jpg",
+    takenAt = 0,
+    size = 0,
+    width = 4_000,
+    height = 3_000,
+    mimeType = "image/jpeg",
+    bucketId = 1,
+    bucketName = "Camera",
+    isFavorite = false,
+)

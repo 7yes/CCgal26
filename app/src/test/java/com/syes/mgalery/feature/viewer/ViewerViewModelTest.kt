@@ -1,8 +1,12 @@
 package com.syes.mgalery.feature.viewer
 
 import app.cash.turbine.test
+import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
+import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
@@ -10,6 +14,7 @@ import com.syes.mgalery.domain.usecase.media.ToggleFavorite
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
+import com.syes.mgalery.testing.trashActions
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,12 +35,15 @@ class ViewerViewModelTest {
         )
     }
 
+    private val trash = FakeTrashRepository()
+
     private fun viewModel(mediaId: Long) = ViewerViewModel(
         MediaFilter.All,
         mediaId,
         ObservePagedMedia(media),
         GetMediaPosition(media),
         ToggleFavorite(media),
+        trashActions(trash),
     )
 
     @Test
@@ -79,6 +87,45 @@ class ViewerViewModelTest {
         viewModel.effects.test {
             viewModel.onIntent(Intent.ListEmptied)
             assertEquals(Effect.Close, awaitItem())
+        }
+    }
+
+    @Test
+    fun `share sends the current picture`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareClicked(media.items.value[1]))
+            assertEquals(Effect.Share(listOf(media.items.value[1].uri)), awaitItem())
+        }
+    }
+
+    @Test
+    fun `delete moves the picture to the bin with undo`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteClicked(media.items.value[1]))
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(2L))),
+                awaitItem(),
+            )
+            viewModel.onIntent(Intent.ConsentResult(granted = true))
+            assertEquals(Effect.ShowMessage(TrashMessage.MovedToBin(listOf(2L))), awaitItem())
+            viewModel.onIntent(Intent.UndoTrash(listOf(2L)))
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.RESTORE, listOf(2L))),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `a declined delete says Cancelled`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteClicked(media.items.value[1]))
+            awaitItem()
+            viewModel.onIntent(Intent.ConsentResult(granted = false))
+            assertEquals(Effect.ShowMessage(TrashMessage.Cancelled), awaitItem())
         }
     }
 }

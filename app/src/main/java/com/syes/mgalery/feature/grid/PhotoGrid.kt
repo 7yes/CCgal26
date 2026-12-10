@@ -1,21 +1,30 @@
 package com.syes.mgalery.feature.grid
 
 import android.text.format.DateFormat
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +34,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
@@ -45,13 +63,22 @@ import com.syes.mgalery.domain.policy.GridColumns
 import com.syes.mgalery.domain.policy.TimelineGroup
 import java.time.format.DateTimeFormatter
 
+/** The content type of photo cells; drag-to-select hit-tests only these. */
+internal const val PHOTO_CONTENT_TYPE = "photo"
+
 private val GUTTER = 2.dp
 private const val PINCH_STEP = 1.3f
+private const val SELECTED_SCALE = 0.85f
 private val IdleShimmerAlpha: State<Float> = mutableFloatStateOf(0.45f)
+private val AUTO_SCROLL_EDGE = 64.dp
+private val AUTO_SCROLL_MAX_STEP = 16.dp
 
 /**
  * Timeline grid: square crops, 2 dp gutters, sticky date headers, shimmer cells for unloaded pages.
  * A two-finger pinch changes the column count one step per gesture; one-finger drags still scroll.
+ * With [onSelectionChange], a long press starts selecting and a drag extends it (spec §6.3); taps
+ * always go to [onPhotoClick] (the caller decides between opening and toggling). With
+ * [tapSelects], a tap selects even outside selection mode (TalkBack says so).
  */
 @Composable
 fun PhotoGrid(
@@ -60,10 +87,18 @@ fun PhotoGrid(
     onColumnsChange: (Int) -> Unit,
     onPhotoClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    selection: Set<Long> = emptySet(),
+    onSelectionChange: ((Set<Long>) -> Unit)? = null,
+    tapSelects: Boolean = false,
     state: LazyGridState = rememberLazyGridState(),
-    contentPadding: PaddingValues = PaddingValues(),
 ) {
     val currentOnColumnsChange = rememberUpdatedState(onColumnsChange)
+    // Read only inside cells and click handlers: the grid builder below doesn't capture them, so a
+    // selection change recomposes the visible cells without re-running it over every item.
+    val currentSelection = rememberUpdatedState(selection)
+    val currentOnSelectionChange = rememberUpdatedState(onSelectionChange)
+    val currentOnPhotoClick = rememberUpdatedState(onPhotoClick)
+    val selectable = onSelectionChange != null
     // One shimmer animation for the whole grid, running only while a placeholder is on screen
     // (an infinite transition otherwise keeps waking the main thread on every frame).
     val placeholderVisible by remember(state, items) {
@@ -73,17 +108,36 @@ fun PhotoGrid(
     }
     val shimmerAlpha = if (placeholderVisible) rememberShimmerAlpha() else IdleShimmerAlpha
     val openLabel = stringResource(R.string.action_open)
-    val keyOf = items.itemKey { item ->
-        when (item) {
-            is TimelineItem.Header -> "header-${item.firstMediaId}"
-            is TimelineItem.Photo -> item.media.id
+    val selectLabel = stringResource(R.string.action_select)
+    val deselectLabel = stringResource(R.string.action_deselect)
+    val selectModifier = if (onSelectionChange != null) {
+        val dragState = rememberDragSelectState(state, items, onSelectionChange)
+        val density = LocalDensity.current
+        val haptics = LocalHapticFeedback.current
+        Modifier.dragToSelect(
+            state = dragState,
+            edgePx = with(density) { AUTO_SCROLL_EDGE.toPx() },
+            maxStepPx = with(density) { AUTO_SCROLL_MAX_STEP.toPx() },
+            selection = { currentSelection.value },
+            onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+        )
+    } else {
+        Modifier
+    }
+    val keyOf = remember(items) {
+        items.itemKey { item ->
+            when (item) {
+                is TimelineItem.Header -> "header-${item.firstMediaId}"
+                is TimelineItem.Photo -> item.media.id
+            }
         }
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        modifier = modifier.pinchToChangeColumns(columns, currentOnColumnsChange),
+        modifier = modifier
+            .pinchToChangeColumns(columns, currentOnColumnsChange)
+            .then(selectModifier),
         state = state,
-        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(GUTTER),
         verticalArrangement = Arrangement.spacedBy(GUTTER),
     ) {
@@ -104,19 +158,34 @@ fun PhotoGrid(
             val offset = start
             items(count = end - offset, key = {
                 keyOf(offset + it)
-            }, contentType = { "photo" }) { i ->
+            }, contentType = { PHOTO_CONTENT_TYPE }) { i ->
                 // items[index] (not peek) tells Paging this position is visible.
                 when (val item = items[offset + i]) {
                     is TimelineItem.Photo -> {
                         val photo = item.media
-                        MediaThumbnailImage(
-                            uri = photo.uri,
-                            contentDescription = photo.name,
-                            memoryCacheKey = thumbnailCacheKey(photo.id),
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .sharedMediaElement(photo.id)
-                                .clickable(onClickLabel = openLabel) { onPhotoClick(photo) },
+                        val selecting = currentSelection.value.isNotEmpty()
+                        val selected = photo.id in currentSelection.value
+                        PhotoCell(
+                            photo = photo,
+                            selecting = selecting,
+                            selected = selected,
+                            clickLabel = when {
+                                !selecting && !tapSelects -> openLabel
+                                selected -> deselectLabel
+                                else -> selectLabel
+                            },
+                            selectLabel = selectLabel,
+                            onClick = { currentOnPhotoClick.value(photo) },
+                            // TalkBack's long-press action; a touch long press is handled by the grid.
+                            onSelect = if (selectable && !selecting) {
+                                {
+                                    currentOnSelectionChange.value?.invoke(
+                                        currentSelection.value + photo.id,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
 
@@ -124,6 +193,79 @@ fun PhotoGrid(
                 }
             }
             start = end
+        }
+    }
+}
+
+/** A square photo; while selecting it shows a check mark and shrinks to 0.85 when selected (spec §6.4). */
+@Composable
+private fun PhotoCell(
+    photo: MediaItem,
+    selecting: Boolean,
+    selected: Boolean,
+    clickLabel: String,
+    selectLabel: String,
+    onClick: () -> Unit,
+    onSelect: (() -> Unit)?,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) SELECTED_SCALE else 1f,
+        label = "selectedScale",
+    )
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .semantics {
+                if (selecting) this.selected = selected
+                if (onSelect != null) {
+                    onLongClick(label = selectLabel) {
+                        onSelect()
+                        true
+                    }
+                }
+            }
+            .clickable(onClickLabel = clickLabel, onClick = onClick),
+    ) {
+        MediaThumbnailImage(
+            uri = photo.uri,
+            contentDescription = photo.name,
+            memoryCacheKey = thumbnailCacheKey(photo.id),
+            modifier = Modifier
+                .fillMaxSize()
+                .sharedMediaElement(photo.id)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+        )
+        if (selecting) {
+            SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
+    Crossfade(targetState = selected, modifier = modifier, label = "selectionMark") { isSelected ->
+        if (isSelected) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(24.dp)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape),
+            )
+        } else {
+            Icon(
+                Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = Color.White,
+                // A faint scrim keeps the white ring visible on bright photos.
+                modifier = Modifier
+                    .size(24.dp)
+                    .background(Color.Black.copy(alpha = 0.25f), CircleShape),
+            )
         }
     }
 }

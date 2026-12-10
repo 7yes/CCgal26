@@ -27,11 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -62,10 +66,13 @@ import androidx.paging.compose.itemKey
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.syes.mgalery.R
+import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.core.share.rememberImageSharer
+import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
@@ -75,6 +82,9 @@ import com.syes.mgalery.feature.viewer.ViewerContract.State
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 
 private val ScrimColor = Color.Black.copy(alpha = 0.45f)
+
+/** The bottom action row's height (48 dp buttons + 2 × 8 dp padding): the snackbar sits above it. */
+private val BottomBarHeight = 64.dp
 
 @Composable
 fun ViewerRoute(
@@ -87,9 +97,20 @@ fun ViewerRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos = viewModel.photos.collectAsLazyPagingItems()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val share = rememberImageSharer(snackbarHostState)
+    val showMessage = rememberTrashMessages(snackbarHostState) { mediaIds ->
+        viewModel.onIntent(Intent.UndoTrash(mediaIds))
+    }
+    val launchConsent = rememberConsentLauncher { granted ->
+        viewModel.onIntent(Intent.ConsentResult(granted))
+    }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is Effect.OpenDetails -> onOpenDetails(effect.mediaId)
+            is Effect.Share -> share(effect.uris)
+            is Effect.LaunchConsent -> launchConsent(effect.request)
+            is Effect.ShowMessage -> showMessage(effect.message)
             Effect.Close -> onBack()
         }
     }
@@ -98,12 +119,18 @@ fun ViewerRoute(
         if (emptied) viewModel.onIntent(Intent.ListEmptied)
     }
     ImmersiveSystemBars(visible = state.chromeVisible)
-    ViewerScreen(state = state, photos = photos, onIntent = viewModel::onIntent, onBack = onBack)
+    ViewerScreen(
+        state = state,
+        photos = photos,
+        onIntent = viewModel::onIntent,
+        onBack = onBack,
+        snackbarHostState = snackbarHostState,
+    )
 }
 
 /**
  * Black full-screen pager; pinch / double-tap zoom come from Telephoto. A tap toggles the chrome.
- * Pictures deleted elsewhere drop out of the pager when Room invalidates the page.
+ * Pictures deleted elsewhere (or moved to the bin here) drop out when Room invalidates the page.
  */
 @Composable
 fun ViewerScreen(
@@ -112,6 +139,7 @@ fun ViewerScreen(
     onIntent: (Intent) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
         val initialPage = state.initialPage
@@ -161,6 +189,13 @@ fun ViewerScreen(
             media = currentMedia,
             onBack = onBack,
             onIntent = onIntent,
+        )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(bottom = BottomBarHeight),
         )
     }
 }
@@ -215,6 +250,7 @@ private fun BoxScope.ViewerChrome(
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             if (media != null) {
+                // Spec §6.3 order: Favorite · Share · Tags (M3) · Details · Delete.
                 val favoriteIcon =
                     if (media.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
                 val favoriteLabel =
@@ -226,10 +262,24 @@ private fun BoxScope.ViewerChrome(
                         tint = Color.White,
                     )
                 }
+                IconButton(onClick = { onIntent(Intent.ShareClicked(media)) }) {
+                    Icon(
+                        Icons.Outlined.Share,
+                        contentDescription = stringResource(R.string.action_share),
+                        tint = Color.White,
+                    )
+                }
                 IconButton(onClick = { onIntent(Intent.DetailsClicked(media)) }) {
                     Icon(
                         Icons.Outlined.Info,
                         contentDescription = stringResource(R.string.viewer_details),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = { onIntent(Intent.DeleteClicked(media)) }) {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.viewer_delete),
                         tint = Color.White,
                     )
                 }

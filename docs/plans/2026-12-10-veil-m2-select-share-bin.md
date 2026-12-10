@@ -6187,3 +6187,35 @@ The Phase A code differs from Tasks 3–7 above in these reviewed ways (the code
   - Undo is ignored while another request is in flight.
   - A `LaunchConsent` buffered while its Route isn't composed launches when it comes back.
 
+## Amendments from the Phase C code review (applied 2026-12-10)
+
+The Phase C code differs from Tasks 10–14 above in these reviewed ways (the code is the source of truth):
+
+- **The selection bar keeps the title bar's height.** `SelectionTopBar` is a `LargeTopAppBar` that takes the screen's `scrollBehavior`, and Grid and Bin pass the same one to both bars. Swapping the 152 dp large bar for a 64 dp bar moved the grid 88 dp under the finger, so one long press selected about a row more. The gesture also ignores moves until the finger has gone past `touchSlop`.
+- **The drag hit-tests photo cells only.** `DragSelectState(indexAt: (Offset, photosOnly) -> Int?)`: `start()` uses all items, `refresh()` only `contentType == PHOTO_CONTENT_TYPE`. A pinned date header has a lower index than the photos under it and used to pull in its whole section. `rememberDragToSelect` became `rememberDragSelectState(...)` plus a plain `Modifier.dragToSelect(...)`, which clears the lint warning `ModifierFactoryExtensionFunction`.
+- **`PhotoGrid` no longer rebuilds every interval on each selection change.** `keyOf` is remembered, and selection and callbacks are read through `rememberUpdatedState` inside the cells. The unused `contentPadding` was removed. A new `tapSelects` parameter gives Bin photos Select/Deselect labels.
+- **Grid selection rules:**
+  - Share keeps the selection when it is over `MAX_SHARE_COUNT`.
+  - Favorite and Share capture the IDs and clear synchronously, so a double tap is a no-op.
+  - An approved consent clears the selection only when it came from Delete (`clearSelectionOnApproval`), so an approved Undo never clears a new selection.
+- **Bin tile:** shows its count under the title like the other tiles. The badge is decorative (`clearAndSetSemantics`) and capped at "999+". The unchecked selection mark has a scrim.
+- **Extra tests:**
+  - `DragToSelectTest`: header long press, drag range, pinned header, `end()`.
+  - `GridViewModelTest`: share over the cap, double Favorite, double Delete, selection cleared before completion, Undo keeps a new selection.
+  - `BinViewModelTest`: approved delete forever.
+- **Deferred:**
+  - A stale selection (photos deleted elsewhere) isn't pruned. A request on only-gone IDs is silently a no-op.
+  - Deleting the last photo in the viewer closes it before Undo is usable.
+  - Selection survives switching Home tabs.
+  - Placeholder rows passed during fast auto-scroll aren't added.
+  - The auto-scroll loop keeps requesting frames at the list ends.
+  - No `PhotoCell` preview.
+  - A double tap on viewer Share opens two Sharesheets.
+  - Share over the cap still queries every URI just to show the cap message.
+- **Extra device checks for Task 15:**
+  - Long-press at the top of Photos with the title expanded: the grid doesn't move and exactly 1 photo is selected.
+  - Drag up over the pinned date header: rows are added one at a time.
+  - A drag with auto-scroll stays smooth on a large library.
+  - Back while selecting clears the selection.
+  - Deleting the last photo in the viewer closes it (Undo isn't reachable; known).
+

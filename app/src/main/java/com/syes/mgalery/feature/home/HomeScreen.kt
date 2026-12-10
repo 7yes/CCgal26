@@ -55,6 +55,7 @@ private enum class Tab(val icon: ImageVector, @StringRes val label: Int) {
 fun HomeRoute(
     onOpenPhoto: (Long) -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    onOpenBin: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -78,6 +79,7 @@ fun HomeRoute(
         onIntent = viewModel::onIntent,
         onOpenPhoto = onOpenPhoto,
         onOpenAlbum = onOpenAlbum,
+        onOpenBin = onOpenBin,
         onOpenSettings = onOpenSettings,
     )
 }
@@ -89,6 +91,7 @@ fun HomeScreen(
     onIntent: (Intent) -> Unit,
     onOpenPhoto: (Long) -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    onOpenBin: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -133,7 +136,9 @@ fun HomeScreen(
                             )
                         }
                     }
-                    val menu: @Composable RowScope.() -> Unit = { OverflowMenu(onOpenSettings) }
+                    val menu: @Composable RowScope.() -> Unit = {
+                        OverflowMenu(onOpenBin, onOpenSettings)
+                    }
                     tabStates.SaveableStateProvider(tab) {
                         when (tab) {
                             Tab.PHOTOS -> GridRoute(
@@ -147,6 +152,7 @@ fun HomeScreen(
 
                             Tab.ALBUMS -> AlbumsRoute(
                                 onOpenAlbum = onOpenAlbum,
+                                onOpenBin = onOpenBin,
                                 actions = menu,
                                 banner = banner,
                                 contentWindowInsets = tabInsets,

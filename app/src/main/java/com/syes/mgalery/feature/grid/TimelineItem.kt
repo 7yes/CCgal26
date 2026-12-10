@@ -26,3 +26,8 @@ fun PagingData<MediaItem>.withDateHeaders(
         val previous = before?.let { TimelineGrouping.groupOf(it.media.takenAt, today, zone) }
         if (group != previous) TimelineItem.Header(group, after.media.id) else null
     }
+
+/** Photos only, for grids without date headers (the Recycle bin). */
+fun PagingData<MediaItem>.withoutHeaders(): PagingData<TimelineItem> = map {
+    TimelineItem.Photo(it)
+}

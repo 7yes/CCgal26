@@ -16,15 +16,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.syes.mgalery.R
 
-/** Top-bar ⋮ menu. M2 adds Recycle bin, M3 adds Tag manager. */
+/** Top-bar ⋮ menu: Recycle bin and Settings. M3 adds Tag manager. */
 @Composable
-fun OverflowMenu(onOpenSettings: () -> Unit) {
+fun OverflowMenu(onOpenBin: () -> Unit, onOpenSettings: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.action_more))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.bin_title)) },
+                onClick = {
+                    expanded = false
+                    onOpenBin()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_settings)) },
                 onClick = {

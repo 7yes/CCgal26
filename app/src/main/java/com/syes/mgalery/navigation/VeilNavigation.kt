@@ -20,6 +20,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.syes.mgalery.core.ui.LocalSharedTransitionScope
 import com.syes.mgalery.designsystem.component.BackButton
+import com.syes.mgalery.feature.bin.BinRoute
 import com.syes.mgalery.feature.details.DetailsRoute
 import com.syes.mgalery.feature.grid.GridRoute
 import com.syes.mgalery.feature.home.HomeRoute
@@ -29,8 +30,8 @@ import com.syes.mgalery.feature.viewer.ViewerRoute
 
 /**
  * Veil's single back stack: Onboarding (first run only) -> Home { Photos | Albums } -> Album ->
- * Viewer -> Details sheet, plus Settings. Each entry gets its own ViewModelStore, so assisted
- * ViewModels are keyed per destination.
+ * Viewer -> Details sheet, plus Settings and the Recycle bin. Each entry gets its own
+ * ViewModelStore, so assisted ViewModels are keyed per destination.
  */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +70,7 @@ fun VeilNavigation(onboardingDone: Boolean) {
                             onOpenAlbum = { album ->
                                 guard { backStack.push(AlbumKey(album.toRef())) }
                             },
+                            onOpenBin = { guard { backStack.push(BinKey) } },
                             onOpenSettings = { guard { backStack.push(SettingsKey) } },
                         )
                     }
@@ -110,6 +112,9 @@ fun VeilNavigation(onboardingDone: Boolean) {
                     }
                     entry<SettingsKey> {
                         SettingsRoute(onBack = { backStack.popThrough(SettingsKey) })
+                    }
+                    entry<BinKey> {
+                        BinRoute(onBack = { backStack.popThrough(BinKey) })
                     }
                 },
             )

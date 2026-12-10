@@ -3,14 +3,37 @@ package com.syes.mgalery.feature.grid
 import com.syes.mgalery.core.mvi.UiEffect
 import com.syes.mgalery.core.mvi.UiIntent
 import com.syes.mgalery.core.mvi.UiState
+import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.policy.GridColumns
 
 object GridContract {
-    data class State(val columns: Int = GridColumns.DEFAULT) : UiState
+    data class State(
+        val columns: Int = GridColumns.DEFAULT,
+        /** Selected media IDs; selection mode is on while it isn't empty. */
+        val selection: Set<Long> = emptySet(),
+    ) : UiState {
+        val selecting: Boolean get() = selection.isNotEmpty()
+    }
 
     sealed interface Intent : UiIntent {
         data class ColumnsChanged(val columns: Int) : Intent
+
+        /** Opens the photo, or toggles it while selecting. */
         data class PhotoClicked(val mediaId: Long) : Intent
+
+        /** A long press or a drag changed the selection. */
+        data class SelectionChanged(val mediaIds: Set<Long>) : Intent
+
+        data object ClearSelection : Intent
+        data object ShareSelected : Intent
+        data object FavoriteSelected : Intent
+        data object DeleteSelected : Intent
+
+        /** The system consent dialog (or MANAGE_MEDIA) answered. */
+        data class ConsentResult(val granted: Boolean) : Intent
+
+        data class UndoTrash(val mediaIds: List<Long>) : Intent
         data object Resumed : Intent
     }
 
@@ -19,5 +42,9 @@ object GridContract {
 
         /** The day changed since the date headers were built (Today / Yesterday are stale). */
         data object RefreshPhotos : Effect
+
+        data class Share(val uris: List<String>) : Effect
+        data class LaunchConsent(val request: ConsentRequest) : Effect
+        data class ShowMessage(val message: TrashMessage) : Effect
     }
 }

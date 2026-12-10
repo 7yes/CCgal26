@@ -4,6 +4,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
+import com.syes.mgalery.core.trash.TrashActions
+import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
@@ -31,6 +33,7 @@ class ViewerViewModel @AssistedInject constructor(
     observePagedMedia: ObservePagedMedia,
     getMediaPosition: GetMediaPosition,
     private val toggleFavorite: ToggleFavorite,
+    private val trashActions: TrashActions,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** Same order as the grid; the first page loads around the opened picture. */
@@ -56,10 +59,26 @@ class ViewerViewModel @AssistedInject constructor(
             is Intent.ToggleFavorite ->
                 viewModelScope.launch { toggleFavorite(listOf(intent.media.id)) }
 
+            is Intent.ShareClicked -> emit(Effect.Share(listOf(intent.media.uri)))
+
             is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
+
+            // The pager drops the picture when Room invalidates; the last one closes the viewer.
+            is Intent.DeleteClicked ->
+                launchConsent { trashActions.moveToTrash(listOf(intent.media.id)) }
+
+            is Intent.ConsentResult -> viewModelScope.launch {
+                trashActions.onResult(intent.granted)?.let { emit(Effect.ShowMessage(it)) }
+            }
+
+            is Intent.UndoTrash -> launchConsent { trashActions.restore(intent.mediaIds) }
 
             Intent.ListEmptied -> emit(Effect.Close)
         }
+    }
+
+    private fun launchConsent(request: suspend () -> ConsentRequest?) {
+        viewModelScope.launch { request()?.let { emit(Effect.LaunchConsent(it)) } }
     }
 
     @AssistedFactory

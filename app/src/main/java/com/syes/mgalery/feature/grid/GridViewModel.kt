@@ -4,8 +4,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
+import com.syes.mgalery.core.share.MAX_SHARE_COUNT
+import com.syes.mgalery.core.trash.TrashActions
+import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.usecase.media.GetMediaUris
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
+import com.syes.mgalery.domain.usecase.media.ToggleFavorite
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.feature.grid.GridContract.Effect
@@ -30,12 +35,21 @@ class GridViewModel @AssistedInject constructor(
     observePagedMedia: ObservePagedMedia,
     observeAppSettings: ObserveAppSettings,
     private val setGridColumns: SetGridColumns,
+    private val toggleFavorite: ToggleFavorite,
+    private val getMediaUris: GetMediaUris,
+    private val trashActions: TrashActions,
     private val clock: Clock,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** The day the current date headers were built for. */
     @Volatile
     private var headersDate: LocalDate = LocalDate.now(clock)
+
+    /**
+     * Whether approving the in-flight consent request ends the selection: true for a delete, false
+     * for an Undo (the user may have started a new, unrelated selection since).
+     */
+    private var clearSelectionOnApproval = false
 
     val photos: Flow<PagingData<TimelineItem>> = observePagedMedia(filter)
         .map { page ->
@@ -57,10 +71,71 @@ class GridViewModel @AssistedInject constructor(
         when (intent) {
             is Intent.ColumnsChanged -> viewModelScope.launch { setGridColumns(intent.columns) }
 
-            is Intent.PhotoClicked -> emit(Effect.OpenViewer(intent.mediaId))
+            is Intent.PhotoClicked ->
+                if (currentState.selecting) {
+                    reduce { copy(selection = selection.toggled(intent.mediaId)) }
+                } else {
+                    emit(Effect.OpenViewer(intent.mediaId))
+                }
+
+            is Intent.SelectionChanged -> reduce { copy(selection = intent.mediaIds) }
+
+            Intent.ClearSelection -> clearSelection()
+
+            Intent.ShareSelected -> {
+                // Read and cleared before suspending, so a double tap shares once.
+                val ids = currentState.selection
+                if (ids.isEmpty()) return
+                // Past the cap the Route refuses to share and says so: the selection stays, to be
+                // trimmed. (There are never more URIs than IDs.)
+                if (ids.size <= MAX_SHARE_COUNT) clearSelection()
+                viewModelScope.launch {
+                    val uris = getMediaUris(ids)
+                    if (uris.isNotEmpty()) emit(Effect.Share(uris))
+                }
+            }
+
+            Intent.FavoriteSelected -> {
+                // Read and cleared before suspending, so a double tap toggles once.
+                val ids = currentState.selection
+                if (ids.isEmpty()) return
+                clearSelection()
+                viewModelScope.launch { toggleFavorite(ids) }
+            }
+
+            Intent.DeleteSelected -> launchConsent(clearSelectionOnApproval = true) {
+                trashActions.moveToTrash(currentState.selection)
+            }
+
+            is Intent.ConsentResult -> {
+                // Approved delete: the photos are already gone from MediaStore. A declined request
+                // keeps the selection, so the user can try again.
+                if (intent.granted && clearSelectionOnApproval) clearSelection()
+                clearSelectionOnApproval = false
+                viewModelScope.launch {
+                    trashActions.onResult(intent.granted)?.let { emit(Effect.ShowMessage(it)) }
+                }
+            }
+
+            is Intent.UndoTrash -> launchConsent(clearSelectionOnApproval = false) {
+                trashActions.restore(intent.mediaIds)
+            }
 
             // The app may have sat in the background past midnight.
             Intent.Resumed -> if (LocalDate.now(clock) != headersDate) emit(Effect.RefreshPhotos)
+        }
+    }
+
+    private fun clearSelection() = reduce { copy(selection = emptySet()) }
+
+    private fun launchConsent(
+        clearSelectionOnApproval: Boolean,
+        request: suspend () -> ConsentRequest?,
+    ) {
+        viewModelScope.launch {
+            val consent = request() ?: return@launch
+            this@GridViewModel.clearSelectionOnApproval = clearSelectionOnApproval
+            emit(Effect.LaunchConsent(consent))
         }
     }
 
