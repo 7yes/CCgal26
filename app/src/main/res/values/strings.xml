@@ -1,6 +1,82 @@
 <resources>
     <string name="app_name">Veil</string>
     <string name="keys_app_name">Veil Keys</string>
-    <string name="placeholder_gallery_subtitle">Your private gallery is getting ready.</string>
     <string name="placeholder_keys_subtitle">Choose which private tags Veil can reveal.</string>
+
+    <!-- Common -->
+    <string name="action_back">Back</string>
+    <string name="action_more">More options</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_open_settings">Open settings</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_photos_title">Your photos, kept private</string>
+    <string name="onboarding_photos_body">Veil shows the pictures already on this phone. Nothing is uploaded or copied.</string>
+    <string name="onboarding_photos_denied">Veil needs access to your photos to show your gallery.</string>
+    <string name="onboarding_photos_allow">Allow access</string>
+    <string name="onboarding_media_title">Delete without interruptions</string>
+    <string name="onboarding_media_body">Allow media management so Veil can move pictures to the Recycle bin and empty it without asking every time.</string>
+    <string name="onboarding_media_allow">Allow</string>
+    <string name="onboarding_media_skip">Not now</string>
+
+    <!-- Home and access -->
+    <string name="tab_photos">Photos</string>
+    <string name="tab_albums">Albums</string>
+    <string name="access_none_title">Veil can\'t see your photos</string>
+    <string name="access_none_body">Allow access to your photos to browse your gallery.</string>
+    <string name="access_grant">Grant access</string>
+    <string name="access_partial">Veil can only see some photos</string>
+    <string name="access_allow_all">Allow all</string>
+
+    <!-- Grid -->
+    <string name="timeline_today">Today</string>
+    <string name="timeline_yesterday">Yesterday</string>
+    <string name="grid_empty">No photos here yet</string>
+
+    <!-- Albums -->
+    <string name="albums_collections">Collections</string>
+    <string name="albums_folders">Folders</string>
+    <string name="albums_no_folders">No folders yet</string>
+    <string name="album_all">All</string>
+    <string name="album_favorites">Favorites</string>
+    <plurals name="album_count">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+
+    <!-- Viewer -->
+    <string name="viewer_favorite">Add to favorites</string>
+    <string name="viewer_unfavorite">Remove from favorites</string>
+    <string name="viewer_details">Details</string>
+
+    <!-- Details -->
+    <string name="details_title">Details</string>
+    <string name="details_not_available">Not available</string>
+    <string name="details_unavailable">Details are not available for this picture.</string>
+    <string name="details_date">Date</string>
+    <string name="details_path">Path</string>
+    <string name="details_size">Size</string>
+    <string name="details_resolution">Resolution</string>
+    <string name="details_camera">Camera</string>
+    <string name="details_iso">ISO</string>
+    <string name="details_aperture">Aperture</string>
+    <string name="details_exposure">Exposure</string>
+    <string name="details_focal_length">Focal length</string>
+    <string name="details_location">Location</string>
+    <string name="details_open_in_maps">Open in Maps</string>
+    <string name="details_no_maps_app">No app can show this location.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Use wallpaper colors</string>
+    <string name="settings_media_management">Media management</string>
+    <string name="settings_media_allowed">Allowed: moving to the Recycle bin and emptying it won\'t ask for confirmation.</string>
+    <string name="settings_media_not_allowed">Not allowed: Android asks before each delete.</string>
+    <string name="settings_media_allow">Allow</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s</string>
 </resources>

@@ -21,8 +21,9 @@ interface UiIntent
 interface UiEffect
 
 /**
- * MVI base: the screen state is a single [StateFlow], [onIntent] is the only input,
- * and effects are delivered exactly once through a buffered channel.
+ * MVI base: the screen state is a single [StateFlow] and [onIntent] is the only input.
+ * Effects go through a buffered channel: each reaches one collector, at most once. Routes must
+ * collect them with [CollectEffects] so none is dropped when the screen stops.
  */
 abstract class MviViewModel<S : UiState, I : UiIntent, E : UiEffect>(initialState: S) :
     ViewModel() {

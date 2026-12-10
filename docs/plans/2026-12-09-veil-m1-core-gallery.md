@@ -5844,3 +5844,19 @@ The Phase A code diverges from Tasks 5–8 above in these reviewed ways (the cod
 - **Deferred:**
   - **Before M3:** per-row fingerprint so a MediaStore ID reused after a MediaStore rebuild can't carry favorites or private tags to another photo.
   - **Later:** atomic favorite toggle; `@Upsert` → insert-ignore + update for big full scans; album cover tie-break; split the folder query for the `bucketId` index; `RoomMediaRepository`/mapper tests.
+
+## Amendments from the Phase B code review (applied 2026-12-10)
+
+- **Thumbnails** (`MediaThumbnailFetcher`):
+  - Always requests a fixed 1024 px box, so it gets MediaStore's whole cached thumbnail.
+  - Caps the short edge at 512 px, converts to a hardware bitmap and returns `isSampled = false`, so Coil reuses one bitmap for every cell size.
+  - Cancels the MediaStore request when Coil cancels the load (undispatched watcher plus `CancellationSignal`).
+- **Permission launcher:**
+  - "Permanently denied" = `!anyGranted && !rationaleAfter && (rationaleBefore || askedBefore)`.
+  - `askedBefore` is persisted in SharedPreferences `veil_permission_history`, which is excluded from backup and transfer. The ON_PAUSE heuristic was dropped because on API 35+ a blocked request still launches the permission activity.
+  - Empty results (cancelled) are ignored, and a second launch while one is in flight is ignored.
+- `openAppSettings`/`openManageMediaSettings` return Boolean and never throw; media management falls back to app settings. The geo URI uses `Locale.ROOT` formatting.
+- `VeilTheme` remembers its color scheme; `AppModule` provides a clock that follows time-zone changes; the Coil disk cache is disabled (no photo bytes in `cacheDir`).
+- `MainActivity` keeps the placeholder until Task 18, with its subtitle switched to `onboarding_photos_body`.
+- **Deferred:** run `syncMedia()` in an app scope so going to the background doesn't cancel a first index.
+- **For Task 12:** the Onboarding PHOTOS step advances on resume whenever access != NONE.

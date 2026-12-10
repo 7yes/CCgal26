@@ -22,7 +22,7 @@ class MainActivity : FragmentActivity() {
         setVeilContent(shellViewModel) {
             VeilPlaceholder(
                 title = stringResource(R.string.app_name),
-                subtitle = stringResource(R.string.placeholder_gallery_subtitle),
+                subtitle = stringResource(R.string.onboarding_photos_body),
             )
         }
     }
