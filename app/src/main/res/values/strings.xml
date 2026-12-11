@@ -1,8 +1,24 @@
 <resources>
     <string name="app_name">Veil</string>
     <string name="keys_app_name">Veil Keys</string>
-    <string name="placeholder_keys_subtitle">Choose which private tags Veil can reveal.</string>
     <string name="keys_tab_browse">Browse private</string>
+    <string name="keys_tab_show">Show in Veil</string>
+    <string name="keys_reveal_hint">Veil shows a private photo after you unlock it, and only if every private tag on it is turned on here.</string>
+    <string name="keys_browse_all">All private</string>
+    <string name="keys_browse_empty">No private photos here</string>
+    <string name="keys_tab_manage">Private tags</string>
+    <string name="private_tags_new">New private tag</string>
+    <string name="private_tags_create">Create</string>
+    <string name="keys_locked_title">Veil Keys is locked</string>
+    <string name="keys_locked_body">Unlock to choose which private tags Veil can show.</string>
+    <string name="keys_unlock">Unlock</string>
+    <string name="keys_unlock_title">Open Veil Keys</string>
+    <string name="no_screen_lock_body">Private photos stay hidden until this phone has a PIN, pattern or password.</string>
+    <string name="action_open_security_settings">Open security settings</string>
+    <plurals name="private_tags_delete_body">
+        <item quantity="one">It\'s on %d photo. Photos with only this private tag will become visible in Veil.</item>
+        <item quantity="other">It\'s on %d photos. Photos with only this private tag will become visible in Veil.</item>
+    </plurals>
 
     <!-- Common -->
     <string name="action_open">Open</string>

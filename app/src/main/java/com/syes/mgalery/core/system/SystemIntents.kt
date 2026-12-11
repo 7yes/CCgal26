@@ -42,3 +42,11 @@ fun Context.openMap(point: GeoPoint): Boolean {
         false
     }
 }
+
+/** The screen-lock settings (spec §7: private features need one). False when unavailable. */
+fun Context.openSecuritySettings(): Boolean = try {
+    startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+    true
+} catch (e: ActivityNotFoundException) {
+    false
+}

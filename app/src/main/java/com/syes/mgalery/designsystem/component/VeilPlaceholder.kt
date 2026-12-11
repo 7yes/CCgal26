@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -30,13 +31,17 @@ import com.syes.mgalery.designsystem.theme.VeilIndigo
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.designsystem.theme.VeilViolet
 
-/** Branded full-screen message: gradient app mark, title and subtitle. */
+/**
+ * Branded full-screen message: gradient app mark, title and subtitle. [actions] go under the
+ * subtitle.
+ */
 @Composable
 fun VeilPlaceholder(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
     @DrawableRes markRes: Int = R.drawable.ic_launcher_foreground,
+    actions: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -73,6 +78,8 @@ fun VeilPlaceholder(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+            Spacer(Modifier.height(24.dp))
+            actions()
         }
     }
 }

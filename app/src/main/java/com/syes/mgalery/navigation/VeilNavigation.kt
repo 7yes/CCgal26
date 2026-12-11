@@ -234,7 +234,7 @@ internal fun sheetIsStale(top: NavKey?, currentMediaId: Long?): Boolean {
  * pop) and still the top of the back stack (two buttons hit in the same frame push once).
  */
 @Composable
-private fun rememberNavigationGuard(
+internal fun rememberNavigationGuard(
     backStack: NavBackStack<NavKey>,
     key: NavKey,
 ): (() -> Unit) -> Unit {

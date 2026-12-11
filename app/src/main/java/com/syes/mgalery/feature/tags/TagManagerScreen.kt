@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -17,26 +15,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -133,48 +121,15 @@ private fun TagManagerRow(item: TagWithCount, onIntent: (Intent) -> Unit) {
 
 @Composable
 private fun RenameDialog(dialog: Dialog.Rename, onIntent: (Intent) -> Unit) {
-    val error = dialog.error
-    AlertDialog(
-        onDismissRequest = { onIntent(Intent.DialogDismissed) },
-        title = { Text(stringResource(R.string.tags_rename_title)) },
-        text = {
-            // The field owns its text (echoing it back from the ViewModel's state can drop or
-            // reorder characters); the ViewModel hears every change.
-            var text by rememberSaveable(dialog.tag.id) { mutableStateOf(dialog.name) }
-            val focusRequester = remember { FocusRequester() }
-            LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    onIntent(Intent.NameChanged(it))
-                },
-                label = { Text(stringResource(R.string.tags_name_label)) },
-                singleLine = true,
-                isError = error != null,
-                supportingText = if (error != null) {
-                    { Text(tagNameErrorText(error)) }
-                } else {
-                    null
-                },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { onIntent(Intent.RenameConfirmed) }),
-                modifier = Modifier.focusRequester(focusRequester),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onIntent(Intent.RenameConfirmed) }) {
-                Text(stringResource(R.string.tags_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { onIntent(Intent.DialogDismissed) }) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+    TagNameDialog(
+        title = stringResource(R.string.tags_rename_title),
+        initialName = dialog.name,
+        textKey = dialog.tag.id,
+        error = dialog.error,
+        confirmLabel = stringResource(R.string.tags_save),
+        onNameChange = { onIntent(Intent.NameChanged(it)) },
+        onConfirm = { onIntent(Intent.RenameConfirmed) },
+        onDismiss = { onIntent(Intent.DialogDismissed) },
     )
 }
 

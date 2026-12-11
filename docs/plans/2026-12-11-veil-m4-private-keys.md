@@ -6330,3 +6330,17 @@ The Phase A code differs from Tasks 1–4 in these reviewed ways (the code is th
   - The cover-less albums emission can land one frame after a manual lock.
   - "Set a screen lock" is shown for any `canAuthenticate` failure (safe, sometimes misleading).
   - Coil's RAM cache still holds private thumbnails after a lock (never drawn).
+
+## Amendments from the Phase C code review
+
+- **Keys gate session key:** `KeysGateContract.State.session` is set to a new random value on every Success, and `KeysActivity` composes `key(state.session) { KeysNavigation() }`. After process death the first unlock no longer restores the old back stack or tab, so Decision 14 holds. A rotation keeps the same key.
+- **Keys gate `inForeground`:** `Started` sets it and `Stopped` clears it. A Success that arrives while Keys is in the background is dropped, and the next `Started` prompts again. `Stopped` still leaves the gate alone while a prompt is up.
+- **Keys gate `Intent.Recreated`:** `KeysActivity.onCreate` sends it when `savedInstanceState != null`. It clears `prompting`, so a prompt lost to a rotation is asked again. `UnlockClicked` does nothing while a prompt is up.
+- **`PrivateTagsViewModel.dialogSerial`:** a save ignores its result if the dialog was closed or replaced in the meantime. Text edits don't bump the serial.
+- **Device checks for Task 11:**
+  - rotating the phone with the Keys prompt up shows a single prompt, and unlocking afterwards works;
+  - after the process is killed, reopening Keys and unlocking lands on the first tab.
+- **Deferred:**
+  - After process death, Compose keeps re-saving the old Keys navigation state (private media and tag ids, plus any typed tag name) in the app's own saved-instance bundle. Nothing reads it back.
+  - An `InvalidName` result can land on text typed after the save started; this is cosmetic.
+  - `saving` is not reset when the dialog changes.
