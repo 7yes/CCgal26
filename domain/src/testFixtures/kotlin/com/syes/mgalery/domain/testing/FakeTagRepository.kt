@@ -27,6 +27,12 @@ class FakeTagRepository : TagRepository {
     /** (mediaId, tagId) pairs. */
     val assignments = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
 
+    /** Runs at the start of [create]: suspend it to hold a create in flight, or add a rival. */
+    var onCreate: suspend () -> Unit = {}
+
+    /** Runs at the start of [rename]. */
+    var onRename: suspend () -> Unit = {}
+
     private var nextId = PRIVATE_TAG.id + 1
 
     /** Adds a tag directly (test setup). */
@@ -55,11 +61,13 @@ class FakeTagRepository : TagRepository {
     }
 
     override suspend fun create(name: String, isPrivate: Boolean): Tag? {
+        onCreate()
         if (tagsState.value.any { it.name.equals(name, ignoreCase = true) }) return null
         return add(name, isPrivate)
     }
 
     override suspend fun rename(tagId: Long, name: String): Boolean {
+        onRename()
         val tag = tagsState.value.find { it.id == tagId } ?: return false
         if (tag.isBuiltIn) return false
         val taken = tagsState.value.any {

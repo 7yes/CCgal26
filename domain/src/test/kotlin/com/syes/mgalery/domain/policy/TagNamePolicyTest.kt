@@ -110,6 +110,14 @@ class TagNamePolicyTest {
     }
 
     @Test
+    fun `clean composes, turns control characters into spaces and trims`() {
+        assertEquals("Caf\u00E9", TagNamePolicy.clean("  Cafe\u0301 "))
+        assertEquals("Beach House", TagNamePolicy.clean("\tBeach\nHouse\n"))
+        assertEquals("", TagNamePolicy.clean(" \n\t "))
+        assertEquals("Beach", TagNamePolicy.clean("Beach"))
+    }
+
+    @Test
     fun `similar names are allowed`() {
         assertEquals(
             TagNameCheck.Valid("Beach 2"),

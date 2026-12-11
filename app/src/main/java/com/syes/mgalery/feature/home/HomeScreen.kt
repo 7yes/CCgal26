@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,17 +46,22 @@ import com.syes.mgalery.feature.grid.GridRoute
 import com.syes.mgalery.feature.home.HomeContract.Effect
 import com.syes.mgalery.feature.home.HomeContract.Intent
 import com.syes.mgalery.feature.home.HomeContract.State
+import com.syes.mgalery.feature.search.SearchRoute
 
 private enum class Tab(val icon: ImageVector, @StringRes val label: Int) {
     PHOTOS(Icons.Outlined.Photo, R.string.tab_photos),
     ALBUMS(Icons.Outlined.PhotoAlbum, R.string.tab_albums),
+    SEARCH(Icons.Outlined.Search, R.string.tab_search),
 }
 
 @Composable
 fun HomeRoute(
     onOpenPhoto: (Long) -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    onOpenTagPicker: (List<Long>) -> Unit,
+    onOpenSearchResult: (tagIds: List<Long>, mediaId: Long) -> Unit,
     onOpenBin: () -> Unit,
+    onOpenTags: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -79,19 +85,25 @@ fun HomeRoute(
         onIntent = viewModel::onIntent,
         onOpenPhoto = onOpenPhoto,
         onOpenAlbum = onOpenAlbum,
+        onOpenTagPicker = onOpenTagPicker,
+        onOpenSearchResult = onOpenSearchResult,
         onOpenBin = onOpenBin,
+        onOpenTags = onOpenTags,
         onOpenSettings = onOpenSettings,
     )
 }
 
-/** Container for the Photos and Albums tabs; each tab keeps its own scroll position. */
+/** Container for the Photos, Albums and Search tabs; each tab keeps its own scroll position. */
 @Composable
 fun HomeScreen(
     state: State,
     onIntent: (Intent) -> Unit,
     onOpenPhoto: (Long) -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    onOpenTagPicker: (List<Long>) -> Unit,
+    onOpenSearchResult: (tagIds: List<Long>, mediaId: Long) -> Unit,
     onOpenBin: () -> Unit,
+    onOpenTags: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -137,7 +149,7 @@ fun HomeScreen(
                         }
                     }
                     val menu: @Composable RowScope.() -> Unit = {
-                        OverflowMenu(onOpenBin, onOpenSettings)
+                        OverflowMenu(onOpenBin, onOpenTags, onOpenSettings)
                     }
                     tabStates.SaveableStateProvider(tab) {
                         when (tab) {
@@ -145,6 +157,7 @@ fun HomeScreen(
                                 filter = MediaFilter.All,
                                 title = stringResource(R.string.tab_photos),
                                 onOpenViewer = onOpenPhoto,
+                                onOpenTagPicker = onOpenTagPicker,
                                 actions = menu,
                                 banner = banner,
                                 contentWindowInsets = tabInsets,
@@ -153,6 +166,13 @@ fun HomeScreen(
                             Tab.ALBUMS -> AlbumsRoute(
                                 onOpenAlbum = onOpenAlbum,
                                 onOpenBin = onOpenBin,
+                                actions = menu,
+                                banner = banner,
+                                contentWindowInsets = tabInsets,
+                            )
+
+                            Tab.SEARCH -> SearchRoute(
+                                onOpenViewer = onOpenSearchResult,
                                 actions = menu,
                                 banner = banner,
                                 contentWindowInsets = tabInsets,

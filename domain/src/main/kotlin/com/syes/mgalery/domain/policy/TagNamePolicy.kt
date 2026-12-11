@@ -22,9 +22,7 @@ object TagNamePolicy {
      * names are unique across both kinds). Length counts Unicode code points, so an emoji is one
      * character. The database's NOCASE index only folds ASCII; this check is the stricter one.
      *
-     * The name is cleaned first, and the cleaned name is the one to store: composed to Unicode
-     * NFC ("e" + combining accent and "é" are one name), control characters (a line break, a
-     * tab) turned into spaces, then trimmed.
+     * The name is [clean]ed first, and the cleaned name is the one to store.
      */
     fun validate(name: String, existing: Collection<String>): TagNameCheck {
         val cleaned = clean(name)
@@ -40,7 +38,12 @@ object TagNamePolicy {
         }
     }
 
-    private fun clean(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC)
+    /**
+     * [name] as it would be stored: composed to Unicode NFC ("e" + combining accent and "é" are
+     * one name), control characters (a line break, a tab) turned into spaces, then trimmed. Also
+     * the form to compare typed text with stored names.
+     */
+    fun clean(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC)
         .map { if (Character.isISOControl(it)) ' ' else it }
         .joinToString(separator = "")
         .trim()

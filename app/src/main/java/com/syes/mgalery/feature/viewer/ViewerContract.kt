@@ -15,6 +15,7 @@ object ViewerContract {
         data object ToggleChrome : Intent
         data class ToggleFavorite(val media: MediaItem) : Intent
         data class ShareClicked(val media: MediaItem) : Intent
+        data class TagsClicked(val media: MediaItem) : Intent
         data class DetailsClicked(val media: MediaItem) : Intent
         data class DeleteClicked(val media: MediaItem) : Intent
 
@@ -29,6 +30,7 @@ object ViewerContract {
 
     sealed interface Effect : UiEffect {
         data class OpenDetails(val mediaId: Long) : Effect
+        data class OpenTags(val mediaId: Long) : Effect
         data class Share(val uris: List<String>) : Effect
         data class LaunchConsent(val request: ConsentRequest) : Effect
         data class ShowMessage(val message: TrashMessage) : Effect

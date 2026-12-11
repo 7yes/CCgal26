@@ -95,6 +95,16 @@ class GridViewModel @AssistedInject constructor(
                 }
             }
 
+            Intent.TagSelected -> {
+                // The sheet applies every tap at once, so there's nothing to come back to: the
+                // selection ends here, like after Share and Favorite (read and cleared first, so a
+                // double tap opens one sheet).
+                val ids = currentState.selection
+                if (ids.isEmpty()) return
+                clearSelection()
+                emit(Effect.OpenTagPicker(ids.toList()))
+            }
+
             Intent.FavoriteSelected -> {
                 // Read and cleared before suspending, so a double tap toggles once.
                 val ids = currentState.selection

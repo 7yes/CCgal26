@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -92,6 +93,8 @@ fun ViewerRoute(
     mediaId: Long,
     onBack: () -> Unit,
     onOpenDetails: (Long) -> Unit,
+    onOpenTags: (Long) -> Unit,
+    onCurrentMediaChanged: (Long?) -> Unit,
     viewModel: ViewerViewModel =
         hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> { it.create(filter, mediaId) },
 ) {
@@ -108,6 +111,7 @@ fun ViewerRoute(
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is Effect.OpenDetails -> onOpenDetails(effect.mediaId)
+            is Effect.OpenTags -> onOpenTags(effect.mediaId)
             is Effect.Share -> share(effect.uris)
             is Effect.LaunchConsent -> launchConsent(effect.request)
             is Effect.ShowMessage -> showMessage(effect.message)
@@ -124,6 +128,7 @@ fun ViewerRoute(
         photos = photos,
         onIntent = viewModel::onIntent,
         onBack = onBack,
+        onCurrentMediaChanged = onCurrentMediaChanged,
         snackbarHostState = snackbarHostState,
     )
 }
@@ -139,6 +144,7 @@ fun ViewerScreen(
     onIntent: (Intent) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onCurrentMediaChanged: (Long?) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
@@ -184,6 +190,10 @@ fun ViewerScreen(
             }
             currentMedia = photos.peekOrNull(pagerState.currentPage)
         }
+        // The picture on screen (null while loading): a sheet opened for another one is stale.
+        val currentMediaId = currentMedia?.id
+        val currentOnMediaChanged by rememberUpdatedState(onCurrentMediaChanged)
+        LaunchedEffect(currentMediaId) { currentOnMediaChanged(currentMediaId) }
         ViewerChrome(
             visible = state.chromeVisible,
             media = currentMedia,
@@ -250,7 +260,7 @@ private fun BoxScope.ViewerChrome(
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             if (media != null) {
-                // Spec §6.3 order: Favorite · Share · Tags (M3) · Details · Delete.
+                // Spec §6.3 order: Favorite · Share · Tags · Details · Delete.
                 val favoriteIcon =
                     if (media.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
                 val favoriteLabel =
@@ -266,6 +276,13 @@ private fun BoxScope.ViewerChrome(
                     Icon(
                         Icons.Outlined.Share,
                         contentDescription = stringResource(R.string.action_share),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = { onIntent(Intent.TagsClicked(media)) }) {
+                    Icon(
+                        Icons.Outlined.LocalOffer,
+                        contentDescription = stringResource(R.string.viewer_tags),
                         tint = Color.White,
                     )
                 }

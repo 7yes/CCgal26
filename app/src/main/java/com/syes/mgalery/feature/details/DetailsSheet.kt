@@ -2,7 +2,10 @@ package com.syes.mgalery.feature.details
 
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,9 +35,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.system.openMap
+import com.syes.mgalery.designsystem.component.TagLabel
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.domain.model.GeoPoint
 import com.syes.mgalery.domain.model.MediaDetails
+import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.feature.details.DetailsContract.Effect
 import com.syes.mgalery.feature.details.DetailsContract.Intent
 import com.syes.mgalery.feature.details.DetailsContract.State
@@ -89,7 +94,10 @@ fun DetailsContent(state: State, onIntent: (Intent) -> Unit, modifier: Modifier 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            else -> DetailsRows(details, onIntent)
+            else -> {
+                DetailsRows(details, onIntent)
+                DetailTags(state.tags)
+            }
         }
     }
 }
@@ -164,6 +172,33 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+/** Spec §6.3 "tag chips": read-only here; the viewer's Tags action edits them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailTags(tags: List<Tag>) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.details_tags),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (tags.isEmpty()) {
+            Text(
+                stringResource(R.string.details_no_tags),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                tags.forEach { TagLabel(it.name) }
+            }
+        }
+    }
+}
+
 @PreviewLightDark
 @Composable
 private fun DetailsPreview() {
@@ -185,7 +220,17 @@ private fun DetailsPreview() {
     )
     VeilTheme {
         Surface {
-            DetailsContent(state = State(loading = false, details = details), onIntent = {})
+            DetailsContent(
+                state = State(
+                    loading = false,
+                    details = details,
+                    tags = listOf(
+                        Tag(2, "Beach", isPrivate = false, isBuiltIn = false),
+                        Tag(3, "Family", isPrivate = false, isBuiltIn = false),
+                    ),
+                ),
+                onIntent = {},
+            )
         }
     }
 }

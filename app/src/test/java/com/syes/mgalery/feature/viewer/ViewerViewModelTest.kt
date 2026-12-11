@@ -128,4 +128,13 @@ class ViewerViewModelTest {
             assertEquals(Effect.ShowMessage(TrashMessage.Cancelled), awaitItem())
         }
     }
+
+    @Test
+    fun `tags opens the picker for the current picture`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.TagsClicked(media.items.value[1]))
+            assertEquals(Effect.OpenTags(2), awaitItem())
+        }
+    }
 }

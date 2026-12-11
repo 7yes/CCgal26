@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,7 @@ fun GridRoute(
     filter: MediaFilter,
     title: String,
     onOpenViewer: (Long) -> Unit,
+    onOpenTagPicker: (List<Long>) -> Unit,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -85,6 +87,7 @@ fun GridRoute(
             is Effect.OpenViewer -> onOpenViewer(effect.mediaId)
             Effect.RefreshPhotos -> photos.refresh()
             is Effect.Share -> share(effect.uris)
+            is Effect.OpenTagPicker -> onOpenTagPicker(effect.mediaIds)
             is Effect.LaunchConsent -> launchConsent(effect.request)
             is Effect.ShowMessage -> showMessage(effect.message)
         }
@@ -133,6 +136,12 @@ fun GridScreen(
                         Icon(
                             Icons.Outlined.Share,
                             contentDescription = stringResource(R.string.action_share),
+                        )
+                    }
+                    IconButton(onClick = { onIntent(Intent.TagSelected) }) {
+                        Icon(
+                            Icons.Outlined.LocalOffer,
+                            contentDescription = stringResource(R.string.action_tag),
                         )
                     }
                     IconButton(onClick = { onIntent(Intent.FavoriteSelected) }) {

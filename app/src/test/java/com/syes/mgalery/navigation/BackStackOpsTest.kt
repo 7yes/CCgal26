@@ -3,6 +3,8 @@ package com.syes.mgalery.navigation
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackStackOpsTest {
@@ -38,5 +40,30 @@ class BackStackOpsTest {
         stack.popThrough(viewer)
         stack.popThrough(viewer)
         assertEquals(listOf<NavKey>(HomeKey), stack.toList())
+    }
+
+    @Test
+    fun `a viewer sheet for another picture than the one shown is stale`() {
+        assertTrue(sheetIsStale(ViewerTagsKey(1), currentMediaId = 2))
+        assertTrue(sheetIsStale(DetailsKey(1), currentMediaId = 2))
+    }
+
+    @Test
+    fun `a viewer sheet for the picture shown is not stale`() {
+        assertFalse(sheetIsStale(ViewerTagsKey(1), currentMediaId = 1))
+        assertFalse(sheetIsStale(DetailsKey(1), currentMediaId = 1))
+    }
+
+    @Test
+    fun `no sheet is stale while the viewer is still loading`() {
+        assertFalse(sheetIsStale(ViewerTagsKey(1), currentMediaId = null))
+        assertFalse(sheetIsStale(DetailsKey(1), currentMediaId = null))
+    }
+
+    @Test
+    fun `only viewer sheets go stale`() {
+        assertFalse(sheetIsStale(ViewerKey(AlbumRef.All, 1), currentMediaId = 2))
+        assertFalse(sheetIsStale(TagPickerKey(listOf(1)), currentMediaId = 2))
+        assertFalse(sheetIsStale(null, currentMediaId = 2))
     }
 }

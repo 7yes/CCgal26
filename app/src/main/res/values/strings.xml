@@ -85,6 +85,8 @@
     <string name="details_location">Location</string>
     <string name="details_open_in_maps">Open in Maps</string>
     <string name="details_no_maps_app">No app can show this location.</string>
+    <string name="details_tags">Tags</string>
+    <string name="details_no_tags">No tags</string>
 
     <!-- Trash -->
     <plurals name="trash_moved">
@@ -116,6 +118,45 @@
     <string name="bin_confirm_empty_title">Empty the Recycle bin?</string>
     <string name="bin_confirm_body">This can\'t be undone.</string>
     <string name="bin_confirm_empty">Empty</string>
+
+    <!-- Tags -->
+    <string name="action_tag">Tag</string>
+    <string name="action_tags">Tags</string>
+    <string name="viewer_tags">Edit tags</string>
+    <plurals name="tag_picker_title">
+        <item quantity="one">Tag %d photo</item>
+        <item quantity="other">Tag %d photos</item>
+    </plurals>
+    <string name="tag_picker_field">Find or create a tag</string>
+    <string name="tag_picker_create">Create “%1$s”</string>
+    <string name="tag_picker_no_tags">No tags yet. Type a name to create one.</string>
+    <string name="tag_name_empty">Enter a name</string>
+    <plurals name="tag_name_too_long">
+        <item quantity="one">Use %1$d character or fewer</item>
+        <item quantity="other">Use %1$d characters or fewer</item>
+    </plurals>
+    <string name="tag_name_duplicate">A tag with this name already exists</string>
+    <string name="tags_title">Tags</string>
+    <string name="tags_empty">No tags yet</string>
+    <string name="tags_empty_body">Tag photos from a selection or the viewer, then find them in Search.</string>
+    <string name="tags_rename_named">Rename %1$s</string>
+    <string name="tags_delete_named">Delete %1$s</string>
+    <string name="tags_rename_title">Rename tag</string>
+    <string name="tags_name_label">Name</string>
+    <string name="tags_save">Save</string>
+    <string name="tags_delete_title">Delete “%1$s”?</string>
+    <plurals name="tags_delete_body">
+        <item quantity="one">It will be removed from %d photo. The photo stays in your gallery.</item>
+        <item quantity="other">It will be removed from %d photos. The photos stay in your gallery.</item>
+    </plurals>
+
+    <!-- Search -->
+    <string name="search_filter">Filter tags</string>
+    <string name="search_clear_filter">Clear filter</string>
+    <string name="search_no_tags_match">No tags match “%1$s”</string>
+    <string name="search_pick">Pick one or more tags</string>
+    <string name="search_pick_body">Photos with all the selected tags show up here, newest first.</string>
+    <string name="search_no_results">No photos have all these tags</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

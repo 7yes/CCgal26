@@ -4862,3 +4862,59 @@ The Phase A code differs from Tasks 1–4 above in these reviewed ways (the code
   - `FakeTagRepository` sorts with full case-insensitive order, while Room's NOCASE is ASCII-only.
   - `TagNamePolicyTest` uses raw combining characters. `\u` escapes would be sturdier.
   - Kept cursors of cards that never return are never pruned.
+
+## Amendments from the Phase B code review (applied 2026-12-11)
+
+- **The viewer's sheets follow the picture on screen.** `ViewerRoute` reports the current media id (`onCurrentMediaChanged`). The `ViewerKey` entry pops a `ViewerTagsKey`/`DetailsKey` above it when `sheetIsStale(top, currentId)` (a pure function in `VeilNavigation.kt`). Unticking the searched tag from a search-results viewer used to leave the sheet editing a photo that had dropped out of the results.
+- **Text fields own their text.** The picker field, the Search filter and the rename dialog keep `rememberSaveable` text and forward every change as an intent. Round-tripping through the ViewModel's StateFlow could drop characters with fast, glide or composing IMEs. Picker and Search reset the local text when the ViewModel's query becomes empty.
+- **Tag picker:**
+  - Create uses the offered `newName` only.
+  - The query is cleared after a create only if it is unchanged since submit.
+  - Create + assign run in `withContext(NonCancellable)`.
+  - IME Done with nothing to create hides the keyboard.
+  - The Create row has role Button.
+- **`TagNamePolicy.clean` is public** and used by the picker listing and the Search chip filter, so composed and decomposed spellings match.
+- **Navigation guard:** `rememberNavigationGuard(backStack, key)` also requires the entry to be on top (Home, Album, Viewer), so two buttons in one frame can't stack two sheets.
+- **Tag manager:** row buttons read "Rename %s" / "Delete %s", and the rename dialog focuses its field. The unused `tags_rename` string was removed. `TagLabel` is single-line with ellipsis. `tag_name_too_long` is a plural.
+- **Extra tests:**
+  - Picker: no name offered, decomposed spelling, double create in flight, lost race, text kept during a create, create in flight when the sheet closes.
+  - Manager: double Save in flight.
+  - Search: chip off, decomposed chip.
+  - `BackStackOpsTest`: four `sheetIsStale` cases.
+  - `TagNamePolicyTest`: `clean`.
+  - `FakeTagRepository` gained `onCreate` / `onRename` hooks.
+- **Deferred:**
+  - `TagPickerKey(mediaIds)` has no size cap, and a picker whose photos were all deleted elsewhere stays open.
+  - Possible "No photos have all these tags" flash on the first chip pick (device check).
+  - A tapped chip jumps to the front without animation.
+  - No IME inset handling in the Search tab.
+  - Side effect inside `combine` in `SearchViewModel`.
+  - `NotAllowed` closes the rename dialog silently.
+  - Details can flash "No tags" before the first emission.
+  - An `InvalidName` error still shows after the text changed while a create was in flight.
+  - **From the re-review:**
+    - The text-reset effect can wipe a character typed in the same frame as a clear. A one-off clear signal would fix it.
+    - The current media id is peeked during composition, so an index shift (a new photo arriving while Details/Tags is open over All) might close the sheet for one frame. Popping only when the sheet's id is absent from `photos.itemSnapshotList` would fix it.
+    - The rename dialog's cursor starts at position 0. A `TextFieldValue` with the selection at the end would fix it.
+- **Task 10 device checks added by the review:**
+  1. I1 with other results left and as the last result.
+  2. A sheet stays open while a new photo arrives over All.
+  3. Fast, glide, autocorrect and composing-IME typing in all three fields, plus holding backspace then typing at once.
+  4. The picker with the keyboard up: no double padding, the list scrolls, swipe-to-dismiss doesn't fight the list, IME Done hides the keyboard.
+  5. A double tap on Create makes one tag, and closing the sheet right after Create still tags the photos.
+  6. Search:
+     - first chip pick: no empty-state flash;
+     - chip reordering;
+     - the keyboard over results;
+     - state across a tab switch, rotation and a return from the viewer;
+     - landscape height.
+  7. System-bar icon colours for both sheets.
+  8. A two-finger tap on Details + Tags opens one sheet.
+  9. Tag manager:
+     - focus, keyboard and cursor;
+     - rotation with a dialog open;
+     - case-only rename and the duplicate error;
+     - deleting a tag clears it from Search.
+  10. TalkBack: tri-state rows, the Create button, chips, named manager buttons.
+  11. Process death with the Tags sheet open.
+  12. Details: tag labels update live and a 40-character name ellipsizes.

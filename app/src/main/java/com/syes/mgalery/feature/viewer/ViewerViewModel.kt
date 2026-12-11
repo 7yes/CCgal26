@@ -61,6 +61,8 @@ class ViewerViewModel @AssistedInject constructor(
 
             is Intent.ShareClicked -> emit(Effect.Share(listOf(intent.media.uri)))
 
+            is Intent.TagsClicked -> emit(Effect.OpenTags(intent.media.id))
+
             is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
 
             // The pager drops the picture when Room invalidates; the last one closes the viewer.

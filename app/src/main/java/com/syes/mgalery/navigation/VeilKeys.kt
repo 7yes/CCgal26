@@ -21,6 +21,9 @@ data object SettingsKey : NavKey
 data object BinKey : NavKey
 
 @Serializable
+data object TagsKey : NavKey
+
+@Serializable
 data class AlbumKey(val album: AlbumRef) : NavKey
 
 @Serializable
@@ -28,6 +31,14 @@ data class ViewerKey(val album: AlbumRef, val mediaId: Long) : NavKey
 
 @Serializable
 data class DetailsKey(val mediaId: Long) : NavKey
+
+/** The Tag picker sheet for a grid selection. */
+@Serializable
+data class TagPickerKey(val mediaIds: List<Long>) : NavKey
+
+/** The Tag picker sheet over the viewer (its own key: light status-bar icons over black). */
+@Serializable
+data class ViewerTagsKey(val mediaId: Long) : NavKey
 
 /** Serializable album reference for keys; the domain [MediaFilter] stays free of serialization. */
 @Serializable

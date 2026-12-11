@@ -269,6 +269,20 @@ class GridViewModelTest {
         assertEquals(setOf(5L), viewModel.state.value.selection)
     }
 
+    @Test
+    fun `tag opens the picker for the selection and ends it`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 3L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.TagSelected)
+            assertEquals(Effect.OpenTagPicker(listOf(1L, 3L)), awaitItem())
+            viewModel.onIntent(Intent.TagSelected) // a double tap opens nothing more
+            expectNoEvents()
+        }
+        assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
     private class MutableClock(var now: Instant) : Clock() {
         override fun getZone(): ZoneId = ZoneOffset.UTC
 

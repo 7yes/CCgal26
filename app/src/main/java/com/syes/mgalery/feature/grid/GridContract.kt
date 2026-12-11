@@ -27,6 +27,7 @@ object GridContract {
 
         data object ClearSelection : Intent
         data object ShareSelected : Intent
+        data object TagSelected : Intent
         data object FavoriteSelected : Intent
         data object DeleteSelected : Intent
 
@@ -44,6 +45,7 @@ object GridContract {
         data object RefreshPhotos : Effect
 
         data class Share(val uris: List<String>) : Effect
+        data class OpenTagPicker(val mediaIds: List<Long>) : Effect
         data class LaunchConsent(val request: ConsentRequest) : Effect
         data class ShowMessage(val message: TrashMessage) : Effect
     }
