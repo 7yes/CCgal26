@@ -2,11 +2,18 @@ package com.syes.mgalery.feature.tags
 
 import androidx.lifecycle.viewModelScope
 import com.syes.mgalery.core.mvi.MviViewModel
+import com.syes.mgalery.core.privacy.PrivacyMode
+import com.syes.mgalery.core.ui.AppMessage
+import com.syes.mgalery.core.ui.AppMessages
 import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.domain.model.TagCheck
 import com.syes.mgalery.domain.model.TagEditResult
 import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.policy.TagNamePolicy
+import com.syes.mgalery.domain.policy.VisibilityPolicy
+import com.syes.mgalery.domain.usecase.privacy.ObserveAnyMediaHidden
+import com.syes.mgalery.domain.usecase.privacy.ObservePickerTags
+import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import com.syes.mgalery.domain.usecase.tag.AssignTags
 import com.syes.mgalery.domain.usecase.tag.CreateTag
 import com.syes.mgalery.domain.usecase.tag.ObserveTagCounts
@@ -31,16 +38,24 @@ import kotlinx.coroutines.withContext
 /**
  * Tags for 1..n photos (spec §6.3). Every tap applies at once, because the sheet can be dismissed
  * at any moment: a tag some or none of the photos carry goes to all of them, a tag all of them
- * carry is removed from all. M3 lists regular tags only; M4 adds private ones while unlocked.
+ * carry is removed from all. In Veil, private tags are listed while unlocked; giving one Veil
+ * doesn't reveal hides the photos, says why and closes the sheet (spec §3.4); a lock hiding any of
+ * them closes it too, and nothing more is edited. Veil Keys lists every tag. Inline create always
+ * makes a regular tag.
  */
 @HiltViewModel(assistedFactory = TagPickerViewModel.Factory::class)
 class TagPickerViewModel @AssistedInject constructor(
     @Assisted private val mediaIds: List<Long>,
+    @Assisted private val mode: PrivacyMode,
     observeTags: ObserveTags,
+    observePickerTags: ObservePickerTags,
     observeTagCounts: ObserveTagCounts,
     private val createTag: CreateTag,
     private val assignTags: AssignTags,
     private val removeTags: RemoveTags,
+    private val observeRevealedTags: ObserveRevealedTags,
+    private val appMessages: AppMessages,
+    observeAnyMediaHidden: ObserveAnyMediaHidden,
 ) : MviViewModel<State, Intent, Effect>(State(mediaCount = mediaIds.size)) {
 
     private val query = MutableStateFlow("")
@@ -48,9 +63,21 @@ class TagPickerViewModel @AssistedInject constructor(
     /** A create in flight: a second tap would only report its own new name as taken. */
     private var creating = false
 
+    /**
+     * Veil hides one of the photos now (a lock, or a private tag just given): no more edits. In
+     * Veil, assumed until the first check says otherwise.
+     */
+    private var anyHidden = mode == PrivacyMode.VEIL
+
+    private var closed = false
+
     init {
+        val listed = when (mode) {
+            PrivacyMode.VEIL -> observePickerTags()
+            PrivacyMode.KEYS -> observeTags(TagScope.ALL)
+        }
         combine(
-            observeTags(TagScope.REGULAR),
+            listed,
             observeTagCounts(mediaIds),
             query,
         ) { tags, counts, text -> listing(tags, counts, TagNamePolicy.clean(text)) }
@@ -65,6 +92,14 @@ class TagPickerViewModel @AssistedInject constructor(
                 }
             }
             .launchIn(viewModelScope)
+        if (mode == PrivacyMode.VEIL) {
+            observeAnyMediaHidden(mediaIds)
+                .onEach { hidden ->
+                    anyHidden = hidden
+                    if (hidden) close()
+                }
+                .launchIn(viewModelScope)
+        }
     }
 
     override fun handleIntent(intent: Intent) {
@@ -75,21 +110,38 @@ class TagPickerViewModel @AssistedInject constructor(
             }
 
             // A repeated tap before the counts update repeats the same, idempotent write.
-            is Intent.TagClicked -> viewModelScope.launch {
-                val tagIds = listOf(intent.row.tag.id)
-                if (intent.row.check == TagCheck.ALL) {
-                    removeTags(mediaIds, tagIds)
-                } else {
-                    assignTags(mediaIds, tagIds)
-                }
-            }
+            is Intent.TagClicked -> viewModelScope.launch { toggle(intent.row) }
 
             Intent.CreateClicked -> create()
         }
     }
 
+    private suspend fun toggle(row: Row) {
+        if (anyHidden) return
+        val tagIds = listOf(row.tag.id)
+        if (row.check == TagCheck.ALL) {
+            removeTags(mediaIds, tagIds)
+            return
+        }
+        // Decided before writing: it depends on the lock and the selection right now.
+        val hides = mode == PrivacyMode.VEIL && row.tag.isPrivate &&
+            !VisibilityPolicy.isVisible(setOf(row.tag.id), observeRevealedTags.current())
+        assignTags(mediaIds, tagIds)
+        if (hides) {
+            appMessages.post(AppMessage.HiddenByPrivateTag(row.tag.name))
+            close()
+        }
+    }
+
+    /** Once: the hidden-photos observer and a hiding toggle may both get here. */
+    private fun close() {
+        if (closed) return
+        closed = true
+        emit(Effect.Close)
+    }
+
     private fun create() {
-        if (creating) return
+        if (creating || anyHidden) return
         // Only the name on offer: nothing to create for an empty text or an existing tag.
         val name = currentState.newName ?: return
         val submitted = currentState.query
@@ -138,6 +190,6 @@ class TagPickerViewModel @AssistedInject constructor(
 
     @AssistedFactory
     interface Factory {
-        fun create(mediaIds: List<Long>): TagPickerViewModel
+        fun create(mediaIds: List<Long>, mode: PrivacyMode): TagPickerViewModel
     }
 }

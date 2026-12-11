@@ -109,3 +109,29 @@ class ObserveMediaHidden @Inject constructor(
             !VisibilityPolicy.isVisible(private.mapTo(HashSet()) { it.id }, revealed)
         }.distinctUntilChanged()
 }
+
+class ObserveAnyMediaHidden @Inject constructor(
+    private val tags: TagRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    /**
+     * Whether Veil must hide any of [mediaIds] now: every one is visible exactly when every private
+     * tag any of them carries is revealed ([VisibilityPolicy]).
+     */
+    operator fun invoke(mediaIds: Collection<Long>): Flow<Boolean> {
+        if (mediaIds.isEmpty()) return flowOf(false)
+        return combine(
+            tags.tagCounts(mediaIds.toList()),
+            tags.tags(TagScope.PRIVATE),
+            revealedTags(),
+        ) { counts, private, revealed ->
+            val carried = private.mapNotNullTo(HashSet()) { tag -> tag.id.takeIf { it in counts } }
+            !VisibilityPolicy.isVisible(carried, revealed)
+        }.distinctUntilChanged()
+    }
+}
+
+class GetLockCount @Inject constructor(private val lock: LockRepository) {
+    /** See [LockRepository.lockCount]. */
+    operator fun invoke(): Long = lock.lockCount.value
+}

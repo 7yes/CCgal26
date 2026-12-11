@@ -7,10 +7,13 @@ import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.usecase.media.FilterVisible
 import com.syes.mgalery.domain.usecase.media.GetMediaUris
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
+import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.feature.grid.GridContract.Effect
@@ -24,6 +27,7 @@ import java.time.Clock
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -39,6 +43,8 @@ class GridViewModel @AssistedInject constructor(
     private val getMediaUris: GetMediaUris,
     private val trashActions: TrashActions,
     private val clock: Clock,
+    observeLockState: ObserveLockState,
+    private val filterVisible: FilterVisible,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** The day the current date headers were built for. */
@@ -65,6 +71,15 @@ class GridViewModel @AssistedInject constructor(
             .distinctUntilChanged()
             .onEach { columns -> reduce { copy(columns = columns) } }
             .launchIn(viewModelScope)
+        // A selection made while unlocked may hold private photos: it must not outlive the lock,
+        // nor may a delete consent approved afterwards end a selection made since.
+        observeLockState()
+            .filter { it == LockState.LOCKED }
+            .onEach {
+                clearSelectionOnApproval = false
+                clearSelection()
+            }
+            .launchIn(viewModelScope)
     }
 
     override fun handleIntent(intent: Intent) {
@@ -89,6 +104,7 @@ class GridViewModel @AssistedInject constructor(
                 // Past the cap the Route refuses to share and says so: the selection stays, to be
                 // trimmed. (There are never more URIs than IDs.)
                 if (ids.size <= MAX_SHARE_COUNT) clearSelection()
+                // GetMediaUris already keeps only visible photos (the same rule as FilterVisible).
                 viewModelScope.launch {
                     val uris = getMediaUris(ids)
                     if (uris.isNotEmpty()) emit(Effect.Share(uris))
@@ -102,7 +118,10 @@ class GridViewModel @AssistedInject constructor(
                 val ids = currentState.selection
                 if (ids.isEmpty()) return
                 clearSelection()
-                emit(Effect.OpenTagPicker(ids.toList()))
+                viewModelScope.launch {
+                    val visible = filterVisible(ids)
+                    if (visible.isNotEmpty()) emit(Effect.OpenTagPicker(visible))
+                }
             }
 
             Intent.FavoriteSelected -> {
@@ -110,11 +129,12 @@ class GridViewModel @AssistedInject constructor(
                 val ids = currentState.selection
                 if (ids.isEmpty()) return
                 clearSelection()
-                viewModelScope.launch { toggleFavorite(ids) }
+                viewModelScope.launch { toggleFavorite(filterVisible(ids)) }
             }
 
             Intent.DeleteSelected -> launchConsent(clearSelectionOnApproval = true) {
-                trashActions.moveToTrash(currentState.selection)
+                val ids = filterVisible(currentState.selection)
+                if (ids.isEmpty()) null else trashActions.moveToTrash(ids)
             }
 
             is Intent.ConsentResult -> {

@@ -34,6 +34,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
 import com.syes.mgalery.core.mvi.CollectEffects
+import com.syes.mgalery.core.privacy.LocalOnLeavingApp
+import com.syes.mgalery.core.privacy.PrivacyMode
 import com.syes.mgalery.core.system.openMap
 import com.syes.mgalery.designsystem.component.TagLabel
 import com.syes.mgalery.designsystem.theme.VeilTheme
@@ -52,16 +54,20 @@ import java.time.format.FormatStyle
 @Composable
 fun DetailsRoute(
     mediaId: Long,
+    mode: PrivacyMode,
     viewModel: DetailsViewModel = hiltViewModel<DetailsViewModel, DetailsViewModel.Factory> {
-        it.create(mediaId)
+        it.create(mediaId, mode)
     },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val noMapsApp = stringResource(R.string.details_no_maps_app)
+    val onLeaving = LocalOnLeavingApp.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
-            is Effect.OpenMap -> if (!context.openMap(effect.point)) {
+            is Effect.OpenMap -> if (context.openMap(effect.point)) {
+                onLeaving()
+            } else {
                 Toast.makeText(context, noMapsApp, Toast.LENGTH_SHORT).show()
             }
         }
@@ -84,15 +90,13 @@ fun DetailsContent(state: State, onIntent: (Intent) -> Unit, modifier: Modifier 
         )
         val details = state.details
         when {
-            state.loading -> CircularProgressIndicator(
+            state.hidden == true -> Unavailable()
+
+            state.loading || state.hidden == null -> CircularProgressIndicator(
                 Modifier.align(Alignment.CenterHorizontally).padding(24.dp),
             )
 
-            details == null -> Text(
-                stringResource(R.string.details_unavailable),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            details == null -> Unavailable()
 
             else -> {
                 DetailsRows(details, onIntent)
@@ -100,6 +104,15 @@ fun DetailsContent(state: State, onIntent: (Intent) -> Unit, modifier: Modifier 
             }
         }
     }
+}
+
+@Composable
+private fun Unavailable() {
+    Text(
+        stringResource(R.string.details_unavailable),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

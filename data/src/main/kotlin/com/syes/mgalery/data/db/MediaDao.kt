@@ -161,6 +161,9 @@ interface MediaDao {
     @Query("SELECT m.uri FROM media m WHERE m.id IN (:ids) AND $VISIBLE $NEWEST_FIRST")
     suspend fun visibleUris(ids: List<Long>, revealedIds: List<Long>): List<String>
 
+    @Query("SELECT m.id FROM media m WHERE m.id IN (:ids) AND $VISIBLE")
+    suspend fun visibleIds(ids: List<Long>, revealedIds: List<Long>): List<Long>
+
     // --- Sync. Upsert (INSERT … ON CONFLICT UPDATE), never REPLACE:
     // REPLACE deletes first and would cascade favorites.
 

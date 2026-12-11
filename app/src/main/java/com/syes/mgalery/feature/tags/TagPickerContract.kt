@@ -14,11 +14,11 @@ object TagPickerContract {
     data class State(
         val mediaCount: Int,
         val query: String = "",
-        /** Regular tags whose name contains the cleaned [query], by name. */
+        /** Listed tags containing the cleaned [query], by name (see the ViewModel for private ones). */
         val rows: List<Row> = emptyList(),
         /** False until the tag list first arrives. */
         val loaded: Boolean = false,
-        /** Whether any regular tag exists (otherwise the "no tags yet" hint shows). */
+        /** Whether any tag is listed at all (otherwise the "no tags yet" hint shows). */
         val hasTags: Boolean = false,
         /** The cleaned [query] when no listed tag has that name: offered as "Create …". */
         val newName: String? = null,
@@ -35,6 +35,8 @@ object TagPickerContract {
         data object CreateClicked : Intent
     }
 
-    /** No one-off effects: every change shows in the state. */
-    sealed interface Effect : UiEffect
+    sealed interface Effect : UiEffect {
+        /** The photos just got a private tag Veil doesn't show: they're gone, so is the sheet. */
+        data object Close : Effect
+    }
 }

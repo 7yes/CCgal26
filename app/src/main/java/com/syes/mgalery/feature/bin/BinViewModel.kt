@@ -6,6 +6,8 @@ import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.LockState
+import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.trash.ObservePagedTrash
@@ -20,6 +22,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -31,6 +34,7 @@ class BinViewModel @Inject constructor(
     observeAppSettings: ObserveAppSettings,
     private val setGridColumns: SetGridColumns,
     private val trashActions: TrashActions,
+    observeLockState: ObserveLockState,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     val photos: Flow<PagingData<TimelineItem>> = observePagedTrash()
@@ -42,6 +46,19 @@ class BinViewModel @Inject constructor(
             .map { it.gridColumns }
             .distinctUntilChanged()
             .onEach { columns -> reduce { copy(columns = columns) } }
+            .launchIn(viewModelScope)
+        // Per-item bin lookups aren't filtered by the lock, so a selection made while unlocked
+        // must not outlive it (nor a delete confirmation counting it).
+        observeLockState()
+            .filter { it == LockState.LOCKED }
+            .onEach {
+                reduce {
+                    copy(
+                        selection = emptySet(),
+                        confirm = confirm.takeUnless { it is Confirm.DeleteSelected },
+                    )
+                }
+            }
             .launchIn(viewModelScope)
     }
 

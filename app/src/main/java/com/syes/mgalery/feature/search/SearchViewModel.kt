@@ -5,12 +5,11 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.domain.model.Tag
-import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.policy.TagNamePolicy
+import com.syes.mgalery.domain.usecase.privacy.ObserveSearchTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.tag.ObserveTagSearch
-import com.syes.mgalery.domain.usecase.tag.ObserveTags
 import com.syes.mgalery.feature.grid.TimelineItem
 import com.syes.mgalery.feature.grid.toggled
 import com.syes.mgalery.feature.grid.withoutHeaders
@@ -32,12 +31,13 @@ import kotlinx.coroutines.launch
 
 /**
  * Spec §3.3 / §6.3: the text filters the chips, the selected chips (AND) list the photos carrying
- * all of them, newest first. Regular tags only until M4. Lives in Home's entry, so it survives
- * tab switches and rotation.
+ * all of them, newest first. Chips are regular tags plus private tags while Veil reveals them; a
+ * chip that stops being revealed leaves the selection like a deleted tag. Lives in Home's entry,
+ * so it survives tab switches and rotation.
  */
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-    observeTags: ObserveTags,
+    observeSearchTags: ObserveSearchTags,
     observeTagSearch: ObserveTagSearch,
     observeAppSettings: ObserveAppSettings,
     private val setGridColumns: SetGridColumns,
@@ -59,7 +59,7 @@ class SearchViewModel @Inject constructor(
             .distinctUntilChanged()
             .onEach { columns -> reduce { copy(columns = columns) } }
             .launchIn(viewModelScope)
-        combine(observeTags(TagScope.REGULAR), query, selected) { tags, text, picked ->
+        combine(observeSearchTags(), query, selected) { tags, text, picked ->
             // A tag deleted in the Tag manager leaves the search: its chip is gone, so it
             // couldn't be unpicked, and the AND rule would match nothing.
             val existing = tags.mapTo(HashSet()) { it.id }

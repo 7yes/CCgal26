@@ -70,6 +70,10 @@ class FakeMediaRepository : MediaRepository {
         items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }
             .map { it.uri }
 
+    override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
+        items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }
+            .mapTo(HashSet()) { it.id }
+
     override suspend fun sync() {
         onSync()
         syncCount++

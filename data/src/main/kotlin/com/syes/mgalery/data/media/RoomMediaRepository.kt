@@ -131,6 +131,10 @@ class RoomMediaRepository @Inject constructor(
     override suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long>): List<String> =
         dao.visibleUris(mediaIds, revealed.toList())
 
+    // Same parameter bound as urisOf.
+    override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
+        if (mediaIds.isEmpty()) emptySet() else dao.visibleIds(mediaIds, revealed.toList()).toSet()
+
     override suspend fun sync() {
         try {
             syncer.sync()

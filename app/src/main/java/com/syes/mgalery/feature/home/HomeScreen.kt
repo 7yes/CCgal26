@@ -34,7 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.permission.rememberMediaPermissionLauncher
+import com.syes.mgalery.core.privacy.rememberUnlockPrompt
 import com.syes.mgalery.core.system.openAppSettings
+import com.syes.mgalery.designsystem.component.LockButton
 import com.syes.mgalery.designsystem.component.NoAccessContent
 import com.syes.mgalery.designsystem.component.OverflowMenu
 import com.syes.mgalery.designsystem.component.PartialAccessBanner
@@ -74,10 +76,14 @@ fun HomeRoute(
         viewModel.onIntent(Intent.Resumed)
         onPauseOrDispose { }
     }
+    val unlock = rememberUnlockPrompt(stringResource(R.string.unlock_veil_title)) { result ->
+        viewModel.onIntent(Intent.UnlockFinished(result))
+    }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             Effect.RequestPhotosPermission -> requestPhotos()
             Effect.OpenAppSettings -> context.openAppSettings()
+            Effect.RequestUnlock -> unlock()
         }
     }
     HomeScreen(
@@ -149,6 +155,11 @@ fun HomeScreen(
                         }
                     }
                     val menu: @Composable RowScope.() -> Unit = {
+                        LockButton(
+                            unlocked = state.unlocked,
+                            revealedCount = state.revealedCount,
+                            onClick = { onIntent(Intent.LockClicked) },
+                        )
                         OverflowMenu(onOpenBin, onOpenTags, onOpenSettings)
                     }
                     tabStates.SaveableStateProvider(tab) {

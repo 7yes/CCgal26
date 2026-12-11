@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
@@ -40,10 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
+import com.syes.mgalery.core.mvi.CollectEffects
+import com.syes.mgalery.core.privacy.PrivacyMode
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.domain.model.TagCheck
 import com.syes.mgalery.domain.model.TagNameError
+import com.syes.mgalery.feature.tags.TagPickerContract.Effect
 import com.syes.mgalery.feature.tags.TagPickerContract.Intent
 import com.syes.mgalery.feature.tags.TagPickerContract.Row
 import com.syes.mgalery.feature.tags.TagPickerContract.State
@@ -52,11 +56,18 @@ import com.syes.mgalery.feature.tags.TagPickerContract.State
 @Composable
 fun TagPickerRoute(
     mediaIds: List<Long>,
+    mode: PrivacyMode,
+    onClose: () -> Unit,
     viewModel: TagPickerViewModel = hiltViewModel<TagPickerViewModel, TagPickerViewModel.Factory> {
-        it.create(mediaIds)
+        it.create(mediaIds, mode)
     },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            Effect.Close -> onClose()
+        }
+    }
     TagPickerContent(state = state, onIntent = viewModel::onIntent)
 }
 
@@ -152,6 +163,16 @@ private fun TagRow(row: Row, colors: ListItemColors, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(row.tag.name) },
         leadingContent = { TriStateCheckbox(state = toggleState, onClick = null) },
+        trailingContent = if (row.tag.isPrivate) {
+            {
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = stringResource(R.string.private_badge),
+                )
+            }
+        } else {
+            null
+        },
         colors = colors,
         modifier = Modifier.triStateToggleable(
             state = toggleState,

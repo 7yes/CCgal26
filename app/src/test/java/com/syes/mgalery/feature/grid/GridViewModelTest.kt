@@ -1,21 +1,30 @@
 package com.syes.mgalery.feature.grid
 
+import androidx.paging.PagingData
+import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
+import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.testing.FakeConsentRequest
+import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeMediaRepository
+import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
+import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
+import com.syes.mgalery.domain.usecase.media.FilterVisible
 import com.syes.mgalery.domain.usecase.media.GetMediaUris
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
+import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
+import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.feature.grid.GridContract.Effect
@@ -27,6 +36,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,19 +50,31 @@ class GridViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val settings = FakeSettingsRepository(AppSettings(gridColumns = 3))
-    private val media = FakeMediaRepository()
+
+    // Selections act on visible photos only: the photos the tests select exist.
+    private val media = FakeMediaRepository().apply {
+        items.value = (1L..5L).map { mediaItem(it) }
+    }
     private val trash = FakeTrashRepository()
     private val clock = MutableClock(Instant.parse("2026-12-09T12:00:00Z"))
+    private val lock = FakeLockRepository()
+    private val selection = FakeRevealSelectionRepository()
+    private val tags = FakeTagRepository()
 
-    private fun viewModel(mediaRepository: MediaRepository = media) = GridViewModel(
+    private fun viewModel(
+        mediaRepository: MediaRepository = media,
+        revealed: ObserveRevealedTags = revealedTags(lock, selection, tags),
+    ) = GridViewModel(
         MediaFilter.All,
-        ObservePagedMedia(mediaRepository, revealedTags()),
+        ObservePagedMedia(mediaRepository, revealed),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
         ToggleFavorite(mediaRepository),
-        GetMediaUris(mediaRepository, revealedTags()),
+        GetMediaUris(mediaRepository, revealed),
         trashActions(trash),
         clock,
+        ObserveLockState(lock),
+        FilterVisible(mediaRepository, revealed),
     )
 
     @Test
@@ -283,6 +306,107 @@ class GridViewModelTest {
         }
         assertTrue(viewModel.state.value.selection.isEmpty())
     }
+
+    @Test
+    fun `private photos join the grid only once Veil is unlocked`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        selection.state.value = setOf(ana.id)
+        media.items.value = listOf(mediaItem(2), mediaItem(1))
+        media.mediaTags[2] = setOf(ana.id)
+        media.privateTagIds += ana.id
+        val viewModel = viewModel()
+
+        assertEquals(listOf(1L), viewModel.photos.firstSnapshot().photoIds())
+
+        lock.set(LockState.UNLOCKED)
+        assertEquals(listOf(2L, 1L), viewModel.photos.firstSnapshot().photoIds())
+    }
+
+    @Test
+    fun `a lock ends the selection`() = runTest {
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 2L)))
+
+        lock.set(LockState.LOCKED)
+
+        assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
+    @Test
+    fun `a delete approved after a lock keeps the selection made since`() = runTest {
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteSelected)
+            awaitItem()
+            lock.set(LockState.LOCKED)
+            viewModel.onIntent(Intent.SelectionChanged(setOf(3L)))
+            viewModel.onIntent(Intent.ConsentResult(granted = true))
+            awaitItem() // "Moved to bin"
+        }
+        assertEquals(setOf(3L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `selection actions skip a photo hidden since it was selected`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        media.mediaTags[2] = setOf(ana.id)
+        media.privateTagIds += ana.id
+        val viewModel = viewModel()
+        val stale = setOf(1L, 2L, 3L)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.SelectionChanged(stale))
+            viewModel.onIntent(Intent.DeleteSelected)
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(1L, 3L))),
+                awaitItem(),
+            )
+            viewModel.onIntent(Intent.ConsentResult(granted = false))
+            awaitItem() // "Cancelled"
+
+            viewModel.onIntent(Intent.SelectionChanged(stale))
+            viewModel.onIntent(Intent.TagSelected)
+            assertEquals(Effect.OpenTagPicker(listOf(1L, 3L)), awaitItem())
+
+            viewModel.onIntent(Intent.SelectionChanged(stale))
+            viewModel.onIntent(Intent.ShareSelected)
+            assertEquals(Effect.Share(listOf(mediaItem(1).uri, mediaItem(3).uri)), awaitItem())
+
+            viewModel.onIntent(Intent.SelectionChanged(stale))
+            viewModel.onIntent(Intent.FavoriteSelected)
+            expectNoEvents()
+        }
+        assertEquals(
+            listOf(true, false, true),
+            media.items.value.filter { it.id in stale }.map { it.isFavorite },
+        )
+    }
+
+    @Test
+    fun `a selection of hidden photos only opens nothing`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        media.mediaTags[2] = setOf(ana.id)
+        media.privateTagIds += ana.id
+        val viewModel = viewModel()
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.SelectionChanged(setOf(2L)))
+            viewModel.onIntent(Intent.TagSelected)
+            viewModel.onIntent(Intent.SelectionChanged(setOf(2L)))
+            viewModel.onIntent(Intent.DeleteSelected)
+            expectNoEvents()
+        }
+    }
+
+    // Static fake pages never complete the cached flow, hence take(1) (as in SearchViewModelTest).
+    private suspend fun Flow<PagingData<TimelineItem>>.firstSnapshot() = take(1).asSnapshot()
+
+    private fun List<TimelineItem>.photoIds() =
+        filterIsInstance<TimelineItem.Photo>().map { it.media.id }
 
     private class MutableClock(var now: Instant) : Clock() {
         override fun getZone(): ZoneId = ZoneOffset.UTC

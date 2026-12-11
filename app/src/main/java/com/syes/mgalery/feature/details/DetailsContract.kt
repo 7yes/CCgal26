@@ -8,11 +8,16 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.Tag
 
 object DetailsContract {
-    /** [tags] are live: the regular tags on the picture (M4 adds revealed private ones). */
+    /**
+     * [tags] are live: in Veil the regular tags and revealed private ones, in Veil Keys all of
+     * them. [hidden]: Veil must not show this picture now (a stale sheet after a lock); null until
+     * Veil knows, and the sheet shows nothing but loading until then. Always false in Veil Keys.
+     */
     data class State(
         val loading: Boolean = true,
         val details: MediaDetails? = null,
         val tags: List<Tag> = emptyList(),
+        val hidden: Boolean? = false,
     ) : UiState
 
     sealed interface Intent : UiIntent {

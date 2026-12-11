@@ -1,20 +1,36 @@
 package com.syes.mgalery.feature.tags
 
 import androidx.lifecycle.viewModelScope
+import app.cash.turbine.test
+import com.syes.mgalery.core.privacy.PrivacyMode
+import com.syes.mgalery.core.ui.AppMessage
+import com.syes.mgalery.core.ui.AppMessages
+import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.TagCheck
 import com.syes.mgalery.domain.model.TagNameError
+import com.syes.mgalery.domain.repository.TagRepository
+import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.revealedTags
+import com.syes.mgalery.domain.usecase.privacy.ObserveAnyMediaHidden
+import com.syes.mgalery.domain.usecase.privacy.ObservePickerTags
 import com.syes.mgalery.domain.usecase.tag.AssignTags
 import com.syes.mgalery.domain.usecase.tag.CreateTag
 import com.syes.mgalery.domain.usecase.tag.ObserveTagCounts
 import com.syes.mgalery.domain.usecase.tag.ObserveTags
 import com.syes.mgalery.domain.usecase.tag.RemoveTags
+import com.syes.mgalery.feature.tags.TagPickerContract.Effect
 import com.syes.mgalery.feature.tags.TagPickerContract.Intent
 import com.syes.mgalery.feature.tags.TagPickerContract.Row
 import com.syes.mgalery.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -29,13 +45,26 @@ class TagPickerViewModelTest {
 
     private val tags = FakeTagRepository()
 
-    private fun viewModel(vararg mediaIds: Long) = TagPickerViewModel(
+    private val lock = FakeLockRepository()
+    private val selection = FakeRevealSelectionRepository()
+    private val appMessages = AppMessages()
+
+    private fun viewModel(
+        vararg mediaIds: Long,
+        mode: PrivacyMode = PrivacyMode.VEIL,
+        hiddenTags: TagRepository = tags,
+    ) = TagPickerViewModel(
         mediaIds.toList(),
+        mode,
         ObserveTags(tags),
+        ObservePickerTags(lock, tags),
         ObserveTagCounts(tags),
-        CreateTag(tags, FakeRevealSelectionRepository()),
+        CreateTag(tags, selection),
         AssignTags(tags),
         RemoveTags(tags),
+        revealedTags(lock, selection, tags),
+        appMessages,
+        ObserveAnyMediaHidden(hiddenTags, revealedTags(lock, selection, tags)),
     )
 
     @Test
@@ -211,5 +240,102 @@ class TagPickerViewModelTest {
 
         val trip = tags.tagsState.value.single { it.name == "Trip" }
         assertEquals(setOf(1L to trip.id, 2L to trip.id), tags.assignments.value)
+    }
+
+    @Test
+    fun `private tags are listed while Veil is unlocked`() = runTest {
+        val beach = tags.add("Beach")
+        val ana = tags.add("Ana", isPrivate = true)
+        lock.set(LockState.UNLOCKED)
+
+        assertEquals(
+            listOf(ana, beach, FakeTagRepository.PRIVATE_TAG),
+            viewModel(1).state.value.rows.map { it.tag },
+        )
+    }
+
+    @Test
+    fun `a private tag outside the selection hides the photos and closes the sheet`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel(1, 2)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.TagClicked(Row(ana, TagCheck.NONE)))
+            assertEquals(Effect.Close, awaitItem())
+        }
+
+        assertEquals(setOf(1L to ana.id, 2L to ana.id), tags.assignments.value)
+        assertEquals(AppMessage.HiddenByPrivateTag("Ana"), appMessages.messages.first())
+    }
+
+    @Test
+    fun `a revealed private tag keeps the sheet open`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        selection.state.value = setOf(ana.id)
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel(1)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.TagClicked(Row(ana, TagCheck.NONE)))
+            expectNoEvents()
+        }
+        assertEquals(setOf(1L to ana.id), tags.assignments.value)
+    }
+
+    @Test
+    fun `a lock that hides one of the photos closes the sheet and stops edits`() = runTest {
+        val beach = tags.add("Beach")
+        val ana = tags.add("Ana", isPrivate = true)
+        tags.assign(listOf(2), listOf(ana.id))
+        selection.state.value = setOf(ana.id)
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel(1, 2)
+
+        viewModel.effects.test {
+            expectNoEvents()
+            lock.set(LockState.LOCKED)
+            assertEquals(Effect.Close, awaitItem())
+
+            viewModel.onIntent(Intent.TagClicked(Row(beach, TagCheck.NONE)))
+            viewModel.onIntent(Intent.QueryChanged("Trip"))
+            viewModel.onIntent(Intent.CreateClicked)
+            expectNoEvents()
+        }
+        assertEquals(setOf(2L to ana.id), tags.assignments.value)
+        assertTrue(tags.tagsState.value.none { it.name == "Trip" })
+    }
+
+    @Test
+    fun `no edits before Veil knows the photos are visible`() = runTest {
+        val beach = tags.add("Beach")
+        val known = MutableStateFlow(false)
+        val slowTags = object : TagRepository by tags {
+            override fun tagCounts(mediaIds: List<Long>): Flow<Map<Long, Int>> =
+                combine(known.filter { it }, tags.tagCounts(mediaIds)) { _, counts -> counts }
+        }
+        val viewModel = viewModel(1, hiddenTags = slowTags)
+
+        viewModel.onIntent(Intent.TagClicked(Row(beach, TagCheck.NONE)))
+        assertEquals(emptySet<Pair<Long, Long>>(), tags.assignments.value)
+
+        known.value = true
+        viewModel.onIntent(Intent.TagClicked(Row(beach, TagCheck.NONE)))
+        assertEquals(setOf(1L to beach.id), tags.assignments.value)
+    }
+
+    @Test
+    fun `Veil Keys lists every tag and never closes the sheet`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        val viewModel = viewModel(1, mode = PrivacyMode.KEYS)
+
+        assertEquals(
+            listOf(ana, FakeTagRepository.PRIVATE_TAG),
+            viewModel.state.value.rows.map { it.tag },
+        )
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.TagClicked(viewModel.state.value.rows.first()))
+            expectNoEvents()
+        }
     }
 }

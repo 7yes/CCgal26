@@ -4,11 +4,14 @@ import app.cash.turbine.test
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
+import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.testing.FakeConsentRequest
+import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
+import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.trash.ObservePagedTrash
@@ -34,12 +37,29 @@ class BinViewModelTest {
         trashed.value = listOf(mediaItem(1), mediaItem(2))
     }
 
+    private val lock = FakeLockRepository()
+
     private fun viewModel() = BinViewModel(
-        ObservePagedTrash(trash, revealedTags()),
+        ObservePagedTrash(trash, revealedTags(lock)),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
         trashActions(trash),
+        ObserveLockState(lock),
     )
+
+    @Test
+    fun `locking clears the selection and its pending delete`() = runTest {
+        // Per-item bin lookups aren't filtered: a selection must not outlive the reveal.
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 2L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        lock.set(LockState.LOCKED)
+
+        assertTrue(viewModel.state.value.selection.isEmpty())
+        assertNull(viewModel.state.value.confirm)
+    }
 
     @Test
     fun `columns follow the saved setting`() = runTest {

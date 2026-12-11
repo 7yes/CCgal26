@@ -17,4 +17,13 @@ class InMemoryLockRepositoryTest {
         lock.set(LockState.UNLOCKED)
         assertEquals(LockState.UNLOCKED, lock.state.value)
     }
+
+    @Test
+    fun `every lock counts, even when already locked`() {
+        val lock = InMemoryLockRepository()
+        lock.set(LockState.LOCKED)
+        lock.set(LockState.UNLOCKED)
+        lock.set(LockState.LOCKED)
+        assertEquals(2L, lock.lockCount.value)
+    }
 }

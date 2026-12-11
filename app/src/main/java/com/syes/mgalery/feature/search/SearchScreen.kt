@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -193,6 +194,17 @@ private fun TagFilter(state: State, onIntent: (Intent) -> Unit) {
                             Icon(
                                 Icons.Filled.Check,
                                 contentDescription = null,
+                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    trailingIcon = if (tag.isPrivate) {
+                        {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = stringResource(R.string.private_badge),
                                 modifier = Modifier.size(FilterChipDefaults.IconSize),
                             )
                         }

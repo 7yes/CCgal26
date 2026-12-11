@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- GPS in the Details sheet (EXIF of the original file). -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Unlocking Veil and opening Veil Keys (BiometricPrompt, device credential fallback). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Trash / delete without a dialog per batch (granted by the user in Settings). -->
     <uses-permission
         android:name="android.permission.MANAGE_MEDIA"

@@ -40,6 +40,9 @@ interface MediaRepository {
     /** Content URIs of the visible pictures among [mediaIds], newest first (for sharing). */
     suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long> = emptySet()): List<String>
 
+    /** The pictures among [mediaIds] the gallery shows with [revealed] (not binned, not hidden). */
+    suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long> = emptySet()): Set<Long>
+
     /** Mirrors MediaStore into the local index. Never throws (except cancellation); failures keep the last good index. */
     suspend fun sync()
 

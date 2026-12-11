@@ -108,4 +108,24 @@ class PrivacyUseCasesTest {
         assertTrue(hidden(2).first())
         assertFalse(hidden(3).first())
     }
+
+    @Test
+    fun `a set of pictures is hidden while any one of them is`() = runTest {
+        val beach = tags.add("Beach")
+        val ana = tags.add("Ana", isPrivate = true)
+        val house = tags.add("House", isPrivate = true)
+        tags.assign(listOf(1), listOf(beach.id))
+        tags.assign(listOf(2), listOf(ana.id))
+        tags.assign(listOf(3), listOf(house.id))
+        selection.state.value = setOf(ana.id)
+        val anyHidden = ObserveAnyMediaHidden(tags, revealed)
+
+        assertFalse(anyHidden(listOf(1L)).first())
+        assertTrue(anyHidden(listOf(1L, 2L)).first())
+        assertFalse(anyHidden(emptyList()).first())
+
+        lock.set(LockState.UNLOCKED)
+        assertFalse(anyHidden(listOf(1L, 2L)).first())
+        assertTrue(anyHidden(listOf(1L, 2L, 3L)).first())
+    }
 }

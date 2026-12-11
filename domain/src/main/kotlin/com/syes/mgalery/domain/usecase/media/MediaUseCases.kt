@@ -10,7 +10,10 @@ import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformLatest
 
 /**
  * Album filters follow the strict rule with the effective revealed set; a lock or unlock hands the
@@ -39,8 +42,32 @@ class ObserveAlbums @Inject constructor(
     private val repository: MediaRepository,
     private val revealedTags: ObserveRevealedTags,
 ) {
+    /**
+     * When the revealed set shrinks (a lock), the albums on hand lose their covers at once, names
+     * and counts kept: a cover may be a picture that is now hidden, and the new query takes a
+     * moment. Its answer brings the covers back.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    operator fun invoke(): Flow<Albums> = revealedTags().flatMapLatest { repository.albums(it) }
+    operator fun invoke(): Flow<Albums> = flow {
+        var shown: Albums? = null
+        var lastRevealed = emptySet<Long>()
+        val albums = revealedTags().transformLatest { revealed ->
+            val shrank = !revealed.containsAll(lastRevealed)
+            lastRevealed = revealed
+            if (shrank) shown?.let { emit(it.withoutCovers()) }
+            repository.albums(revealed).collect {
+                shown = it
+                emit(it)
+            }
+        }
+        emitAll(albums)
+    }
+
+    private fun Albums.withoutCovers() = Albums(
+        all = all.copy(coverUri = null),
+        favorites = favorites.copy(coverUri = null),
+        folders = folders.map { it.copy(coverUri = null) },
+    )
 }
 
 class GetMediaPosition @Inject constructor(
@@ -72,6 +99,21 @@ class GetMediaUris @Inject constructor(
         } else {
             repository.urisOf(mediaIds.toList(), revealedTags.current())
         }
+}
+
+class FilterVisible @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    /**
+     * The pictures among [mediaIds] the gallery shows right now, in the given order: a selection
+     * must never act on a picture a lock has just hidden.
+     */
+    suspend operator fun invoke(mediaIds: Collection<Long>): List<Long> {
+        if (mediaIds.isEmpty()) return emptyList()
+        val visible = repository.visibleIds(mediaIds.toList(), revealedTags.current())
+        return mediaIds.filter { it in visible }
+    }
 }
 
 class SyncMedia @Inject constructor(private val repository: MediaRepository) {

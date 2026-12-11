@@ -4,15 +4,18 @@ import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.domain.model.AppSettings
+import com.syes.mgalery.domain.model.LockState
+import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeMediaRepository
+import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
+import com.syes.mgalery.domain.usecase.privacy.ObserveSearchTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.tag.ObserveTagSearch
-import com.syes.mgalery.domain.usecase.tag.ObserveTags
 import com.syes.mgalery.feature.grid.TimelineItem
 import com.syes.mgalery.feature.search.SearchContract.Effect
 import com.syes.mgalery.feature.search.SearchContract.Intent
@@ -35,9 +38,13 @@ class SearchViewModelTest {
     private val media = FakeMediaRepository()
     private val tags = FakeTagRepository()
 
+    private val lock = FakeLockRepository()
+    private val selection = FakeRevealSelectionRepository()
+    private val revealed = revealedTags(lock, selection, tags)
+
     private fun viewModel() = SearchViewModel(
-        ObserveTags(tags),
-        ObserveTagSearch(media, revealedTags()),
+        ObserveSearchTags(tags, revealed),
+        ObserveTagSearch(media, revealed),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
     )
@@ -143,6 +150,22 @@ class SearchViewModelTest {
         assertTrue(state.loaded)
         assertFalse(state.hasTags)
         assertTrue(state.chips.isEmpty())
+    }
+
+    @Test
+    fun `revealed private tags join the chips and leave the search when Veil locks`() = runTest {
+        val beach = tags.add("Beach")
+        val ana = tags.add("Ana", isPrivate = true)
+        selection.state.value = setOf(ana.id)
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel()
+        assertEquals(listOf(ana, beach), viewModel.state.value.chips)
+        viewModel.onIntent(Intent.TagToggled(ana.id))
+
+        lock.set(LockState.LOCKED)
+
+        assertEquals(listOf(beach), viewModel.state.value.chips)
+        assertEquals(emptySet<Long>(), viewModel.state.value.selected)
     }
 
     // The fakes serve static pages (no load states), and asSnapshot only returns for those once

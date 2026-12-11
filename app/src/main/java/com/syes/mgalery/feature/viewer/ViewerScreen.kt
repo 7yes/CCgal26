@@ -72,6 +72,7 @@ import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.core.privacy.LocalHidePrivate
 import com.syes.mgalery.core.share.rememberImageSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
@@ -148,6 +149,7 @@ fun ViewerScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
+        val hidePrivate = LocalHidePrivate.current
         val initialPage = state.initialPage
         var currentMedia: MediaItem? = null
         if (initialPage != null && photos.itemCount > 0) {
@@ -161,7 +163,8 @@ fun ViewerScreen(
                 key = photos.itemKey { it.id },
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val media = photos[page]
+                // Never draw a private photo while Veil is locked (pages loaded before the lock).
+                val media = photos[page]?.takeUnless { it.hasPrivateTags && hidePrivate }
                 if (media != null) {
                     val context = LocalPlatformContext.current
                     // The grid thumbnail shows right away while the full image loads, so the
@@ -189,6 +192,7 @@ fun ViewerScreen(
                 }
             }
             currentMedia = photos.peekOrNull(pagerState.currentPage)
+                ?.takeUnless { it.hasPrivateTags && hidePrivate }
         }
         // The picture on screen (null while loading): a sheet opened for another one is stale.
         val currentMediaId = currentMedia?.id

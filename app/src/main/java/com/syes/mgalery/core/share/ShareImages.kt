@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.core.net.toUri
 import com.syes.mgalery.R
+import com.syes.mgalery.core.privacy.LocalOnLeavingApp
 import kotlinx.coroutines.launch
 
 /**
@@ -67,16 +68,19 @@ fun Context.shareImages(uris: List<String>): ShareResult {
 
 /**
  * Opens the Sharesheet for content URIs; says so in [snackbarHostState] when there are too many or
- * no app can take them.
+ * no app can take them. Opening it leaves the app (spec §3.4: Veil locks).
  */
 @Composable
 fun rememberImageSharer(snackbarHostState: SnackbarHostState): (List<String>) -> Unit {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    return remember(context, resources, snackbarHostState, scope) {
+    val onLeaving = LocalOnLeavingApp.current
+    return remember(context, resources, snackbarHostState, scope, onLeaving) {
         { uris ->
-            val message = when (context.shareImages(uris)) {
+            val result = context.shareImages(uris)
+            if (result == ShareResult.SHARED) onLeaving()
+            val message = when (result) {
                 ShareResult.SHARED, ShareResult.NOTHING -> null
 
                 ShareResult.TOO_MANY -> resources.getQuantityString(

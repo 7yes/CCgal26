@@ -159,6 +159,18 @@
     <string name="search_pick_body">Photos with all the selected tags show up here, newest first.</string>
     <string name="search_no_results">No photos have all these tags</string>
 
+    <!-- Private -->
+    <string name="private_badge">Private</string>
+    <string name="lock_button_locked">Show private photos</string>
+    <plurals name="lock_button_unlocked">
+        <item quantity="one">Hide private photos (%d tag shown)</item>
+        <item quantity="other">Hide private photos (%d tags shown)</item>
+    </plurals>
+    <string name="unlock_veil_title">Show private photos</string>
+    <string name="no_screen_lock">Set a screen lock to use Private tags</string>
+    <string name="message_nothing_revealed">Unlocked. Turn on private tags in Veil Keys to show their photos here.</string>
+    <string name="message_hidden_by_tag">Hidden by “%1$s”. Turn it on in Veil Keys to see these photos.</string>
+
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_appearance">Appearance</string>

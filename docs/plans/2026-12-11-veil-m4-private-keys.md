@@ -6282,3 +6282,51 @@ The Phase A code differs from Tasks 1–4 in these reviewed ways (the code is th
 - **For Phase B (from the first review):**
   - Route Veil screens only through `ObserveVisibleMediaTags` / `ObserveMediaHidden` (domain use cases like `GetMediaDetails`, `ObserveMediaTags(scope)` and `ObserveTagCounts` have no lock guard). A guard in `GetMediaDetails` is cheap.
   - Clear the bin's selection on lock (bin per-item lookups are unfiltered by design).
+
+## Amendments from the Phase B code review (applied 2026-12-11)
+
+- **The grid selection never outlives a lock.** `GridViewModel` clears the selection (and `clearSelectionOnApproval`) on every LOCKED. Delete, Favorite and Tag act only on IDs that pass the new domain `FilterVisible` (`MediaRepository.visibleIds` → `MediaDao.visibleIds` with `$VISIBLE`); Share was already filtered by `GetMediaUris`. As planned, `BinViewModel` clears its selection and its pending delete-selected confirmation on lock.
+- **Details never shows a hidden photo.** In Veil, `State.hidden` is a `Boolean?` that starts `null`. Details load only once it is `false`, and are cancelled and dropped when it turns `true`. The sheet shows the spinner while it is `null` and "unavailable" when `true`. Maps requires `false`. No guard in domain `GetMediaDetails`, because Keys needs it while Veil is locked.
+- **The tag picker stops on hidden photos.** The new domain `ObserveAnyMediaHidden(mediaIds)` drives it. In Veil, the picker starts blocked (`anyHidden = true`) until the first emission. It closes once any photo is hidden and ignores toggles and inline create after that. `close()` fires once.
+- **Album covers:** `ObserveAlbums` uses `transformLatest`. When the revealed set shrinks, it emits the albums without covers (names and counts kept) before the new query answers.
+- **Messages:** `AppShellViewModel` filters `HiddenByPrivateTag` at delivery time with the live lock (`AppMessage.mayShow`). `AppMessageHost` also drops or dismisses one when the lock engages.
+- **Unlock requests:**
+  - The new `LockRepository.lockCount` (counts every lock, including no-ops) and `GetLockCount` back the request token. `HomeViewModel` ignores a `Success` that arrives after any lock, including the `onStop` lock.
+  - A `promptPending` flag stops a double prompt. `Intent.Resumed` and any result clear the flag, so a result lost to a rotation doesn't leave the 🔒 button dead. `Resumed` doesn't invalidate the token, so a real `Success` that arrives after a resume still unlocks.
+- **Extra tests:**
+  - Grid: lock clears the selection; Delete approved after a lock keeps the new selection; actions skip hidden IDs; an all-hidden selection opens nothing.
+  - Details: nothing loads before visibility is known; a lock drops the details.
+  - Picker: a lock closes it; no edits before the first check.
+  - Albums: a lock drops covers at once.
+  - `AppMessages`, plus a new `AppShellViewModelTest` for the private name dropped on delivery.
+  - Home: late unlock ignored, an unrequested unlock ignored, a second tap asks once, a rotation doesn't kill the lock button, a success after resume still unlocks.
+  - Domain and data: `FilterVisible`, any-hidden, covers drop, `visibleIds` parity, `lockCount`.
+- **Task 11 device checks added by the review:**
+  1. No private flash anywhere on cold start, after process death with Viewer, Details or Tags on a private photo, or after returning from Home or Recents. Check grid cells, the viewer, covers, search chips and the bin.
+  2. A selection including a private photo is gone after leaving and returning. Re-done with the lock button, actions touch only visible photos, and the trash dialog never shows a private thumbnail (with and without MANAGE_MEDIA).
+  3. Albums tab: unlock, then tap 🔒. Covers turn to placeholders at once.
+  4. Biometric prompt:
+     - fingerprint and PIN both unlock, and the PIN screen doesn't stop the activity (OEM device too if available);
+     - cancel is silent and a lockout shows the system message;
+     - with no screen lock, the "Set a screen lock" snackbar appears;
+     - rotating during the prompt leaves the button working;
+     - leaving with the prompt up returns still locked;
+     - a double tap opens one prompt.
+  5. Auto-lock:
+     - rotation and multi-window don't lock;
+     - the consent dialogs don't lock;
+     - the Sharesheet and Open in Maps lock;
+     - the photo picker under partial access may lock (the safe failure).
+  6. Picker:
+     - an unrevealed private tag closes the sheet with "Hidden by “X”";
+     - leaving right after that doesn't show the name when you return locked;
+     - an open picker closes on lock;
+     - private tags show only while unlocked, with a lock icon.
+  7. Details open when Veil locks shows "not available" or closes, and Maps is disabled.
+  8. Search: private chips appear only while revealed and drop out on lock.
+  9. The app-level snackbar placement is readable (Home navigation bar, viewer action row, overlap with Undo).
+  10. Screenshots work in Veil and Veil Keys.
+- **Deferred:**
+  - The cover-less albums emission can land one frame after a manual lock.
+  - "Set a screen lock" is shown for any `canAuthenticate` failure (safe, sometimes misleading).
+  - Coil's RAM cache still holds private thumbnails after a lock (never drawn).

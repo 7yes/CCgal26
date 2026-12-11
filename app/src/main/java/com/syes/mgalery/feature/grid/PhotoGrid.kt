@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +55,7 @@ import androidx.paging.compose.itemKey
 import com.syes.mgalery.R
 import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.paging.peekOrNull
+import com.syes.mgalery.core.privacy.LocalHidePrivate
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.designsystem.component.MediaThumbnailImage
 import com.syes.mgalery.designsystem.component.ShimmerBox
@@ -208,6 +210,11 @@ private fun PhotoCell(
     onClick: () -> Unit,
     onSelect: (() -> Unit)?,
 ) {
+    // A locked Veil never draws a private photo, even from a page loaded before the lock.
+    if (photo.hasPrivateTags && LocalHidePrivate.current) {
+        Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant))
+        return
+    }
     val scale by animateFloatAsState(
         targetValue = if (selected) SELECTED_SCALE else 1f,
         label = "selectedScale",
@@ -241,6 +248,9 @@ private fun PhotoCell(
         if (selecting) {
             SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
+        if (photo.hasPrivateTags) {
+            PrivateBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+        }
     }
 }
 
@@ -268,6 +278,20 @@ private fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/** Spec §3.4: a small lock on revealed private photos (read by TalkBack with the photo's name). */
+@Composable
+private fun PrivateBadge(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.Filled.Lock,
+        contentDescription = stringResource(R.string.private_badge),
+        tint = Color.White,
+        modifier = modifier
+            .size(20.dp)
+            .background(Color.Black.copy(alpha = 0.35f), CircleShape)
+            .padding(3.dp),
+    )
 }
 
 @Composable

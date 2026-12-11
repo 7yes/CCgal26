@@ -163,6 +163,18 @@ class PrivateVisibilityTest {
     }
 
     @Test
+    fun `visible ids follow VisibilityPolicy for every reveal set`() = runTest {
+        seed()
+        for (revealed in revealSets) {
+            assertEquals(
+                "revealed $revealed",
+                expected(revealed).toSet(),
+                mediaDao.visibleIds(pictures.map { it.id }, revealed.toList()).toSet(),
+            )
+        }
+    }
+
+    @Test
     fun `rows say whether they carry a private tag`() = runTest {
         seed()
         val rows = mediaDao.paged(null, false, listOf(ana, house)).rows()

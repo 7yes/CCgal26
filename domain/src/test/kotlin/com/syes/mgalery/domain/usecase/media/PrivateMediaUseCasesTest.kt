@@ -1,5 +1,8 @@
 package com.syes.mgalery.domain.usecase.media
 
+import app.cash.turbine.test
+import com.syes.mgalery.domain.model.Album
+import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.testing.FakeLockRepository
@@ -43,5 +46,31 @@ class PrivateMediaUseCasesTest {
     @Test
     fun `private browsing ignores the lock`() = runTest {
         assertEquals(0, GetMediaPosition(media, revealed)(MediaFilter.Private(null), 2))
+    }
+
+    @Test
+    fun `a lock drops the album covers until the albums are queried again`() = runTest {
+        val folder = Album(MediaFilter.Folder(7), "Camera", coverUri = "content://2", count = 3)
+        val albums = Albums(
+            all = Album(MediaFilter.All, name = null, coverUri = "content://2", count = 3),
+            favorites = Album(MediaFilter.Favorites, name = null, coverUri = null, count = 0),
+            folders = listOf(folder),
+        )
+        media.albumsState.value = albums
+        selection.state.value = setOf(ana.id)
+        lock.set(LockState.UNLOCKED)
+
+        ObserveAlbums(media, revealed)().test {
+            assertEquals(albums, awaitItem())
+
+            lock.set(LockState.LOCKED)
+            val coverless = awaitItem()
+            assertEquals(listOf(null), coverless.folders.map { it.coverUri })
+            assertNull(coverless.all.coverUri)
+            assertEquals(3, coverless.all.count)
+            assertEquals("Camera", coverless.folders.single().name)
+            // The fake answers the new query at once (it ignores the revealed set).
+            assertEquals(albums, awaitItem())
+        }
     }
 }
