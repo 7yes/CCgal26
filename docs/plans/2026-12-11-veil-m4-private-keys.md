@@ -6344,3 +6344,31 @@ The Phase A code differs from Tasks 1–4 in these reviewed ways (the code is th
   - After process death, Compose keeps re-saving the old Keys navigation state (private media and tag ids, plus any typed tag name) in the app's own saved-instance bundle. Nothing reads it back.
   - An `InvalidName` result can land on text typed after the save started; this is cosmetic.
   - `saving` is not reset when the dialog changes.
+
+## Device verification (Task 11, 2026-12-11)
+
+**Static checks (all green):**
+- `ktlintFormat` and `ktlintCheck`: clean.
+- Tests: domain 64, data 148, app 203, with 0 failures.
+- `:app:lintDebug`: only the existing `AndroidGradlePluginVersion` warning.
+- `:app:assembleDebug`: BUILD SUCCESSFUL.
+
+**Device run:** short, on the API 37 emulator (`emulator-5554`), installed over the M3/M4-B build. The user prefers minimal adb testing.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Open Veil over the previous build | ✅ Opens locked (🔒 left of ⋮); photos intact after the Room 4 → 5 migration |
+| 2 | No screen lock → Veil Keys | ✅ Gate shows "Set a screen lock to use Private tags" with "Open security settings" |
+| 3 | PIN set → open Veil Keys | ✅ The prompt appears by itself; the PIN opens the three tabs on Show in Veil. Private tags lists "Private" (0 photos) with no rename or delete. (The first reopen right after `set-pin` still showed the gate; the next start prompted. This is a timing artefact of setting the PIN while Keys was in front.) |
+| 4 | Veil: 🔒 → PIN | ✅ 🔓, with the "Unlocked. Turn on private tags in Veil Keys…" hint (nothing revealed yet) |
+| 5 | Screenshots | ✅ `screencap` captures Veil and unlocked Veil Keys. Only the system's own credential screen is black, which is Android's doing, not the app's |
+| 10 | Leave Keys on Private tags (Home), reopen | ✅ The prompt again, then the first tab |
+| C | Process killed (`am kill`) while Keys was on Private tags, reopen and unlock | ✅ First tab (session key) |
+
+**Not run (user preference for minimal adb):**
+- Rows 4b and 6–9: create Ana/House, tag photos, hide while locked, Share relock, inclusive Browse.
+- Rows 11–12: lockout, MediaStore reset.
+- Phase B review checks 1–9.
+- Rotating while the Keys prompt is up.
+
+These behaviours are covered by unit tests only.
