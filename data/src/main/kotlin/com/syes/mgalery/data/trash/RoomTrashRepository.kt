@@ -31,12 +31,13 @@ class RoomTrashRepository @Inject constructor(
     private val clock: Clock,
 ) : TrashRepository {
 
-    override fun pagedTrash(): Flow<PagingData<MediaItem>> = Pager(
+    override fun pagedTrash(revealed: Set<Long>): Flow<PagingData<MediaItem>> = Pager(
         config = PagingConfig(pageSize = PAGE_SIZE, enablePlaceholders = true),
-        pagingSourceFactory = { trashDao.paged() },
+        pagingSourceFactory = { trashDao.paged(revealed.toList()) },
     ).flow.map { page -> page.map { it.toDomain() } }
 
-    override fun trashCount(): Flow<Int> = trashDao.count().distinctUntilChanged()
+    override fun trashCount(revealed: Set<Long>): Flow<Int> =
+        trashDao.count(revealed.toList()).distinctUntilChanged()
 
     override suspend fun requestTrash(mediaIds: List<Long>): ConsentRequest? =
         request(ConsentKind.TRASH, mediaIds.lookup { trashDao.trashable(it) })
@@ -44,14 +45,14 @@ class RoomTrashRepository @Inject constructor(
     override suspend fun requestRestore(mediaIds: List<Long>): ConsentRequest? =
         request(ConsentKind.RESTORE, mediaIds.lookup { trashDao.inBin(it) })
 
-    override suspend fun requestRestoreAll(): ConsentRequest? =
-        request(ConsentKind.RESTORE, trashDao.allInBin())
+    override suspend fun requestRestoreAll(revealed: Set<Long>): ConsentRequest? =
+        request(ConsentKind.RESTORE, trashDao.allInBin(revealed.toList()))
 
     override suspend fun requestDelete(mediaIds: List<Long>): ConsentRequest? =
         request(ConsentKind.DELETE, mediaIds.lookup { trashDao.inBin(it) })
 
-    override suspend fun requestEmptyTrash(): ConsentRequest? =
-        request(ConsentKind.DELETE, trashDao.allInBin())
+    override suspend fun requestEmptyTrash(revealed: Set<Long>): ConsentRequest? =
+        request(ConsentKind.DELETE, trashDao.allInBin(revealed.toList()))
 
     override suspend fun requestAutoEmpty(): ConsentRequest? {
         val logged = trashDao.loggedIds()

@@ -3,6 +3,7 @@ package com.syes.mgalery.feature.tags
 import androidx.lifecycle.viewModelScope
 import com.syes.mgalery.domain.model.TagCheck
 import com.syes.mgalery.domain.model.TagNameError
+import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.usecase.tag.AssignTags
 import com.syes.mgalery.domain.usecase.tag.CreateTag
@@ -32,7 +33,7 @@ class TagPickerViewModelTest {
         mediaIds.toList(),
         ObserveTags(tags),
         ObserveTagCounts(tags),
-        CreateTag(tags),
+        CreateTag(tags, FakeRevealSelectionRepository()),
         AssignTags(tags),
         RemoveTags(tags),
     )

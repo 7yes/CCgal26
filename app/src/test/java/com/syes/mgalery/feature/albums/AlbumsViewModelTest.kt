@@ -6,6 +6,7 @@ import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.ObserveAlbums
 import com.syes.mgalery.domain.usecase.trash.ObserveTrashCount
 import com.syes.mgalery.feature.albums.AlbumsContract.Effect
@@ -31,7 +32,10 @@ class AlbumsViewModelTest {
         count = 3,
     )
 
-    private fun viewModel() = AlbumsViewModel(ObserveAlbums(media), ObserveTrashCount(trash))
+    private fun viewModel() = AlbumsViewModel(
+        ObserveAlbums(media, revealedTags()),
+        ObserveTrashCount(trash, revealedTags()),
+    )
 
     @Test
     fun `state mirrors the albums`() = runTest {

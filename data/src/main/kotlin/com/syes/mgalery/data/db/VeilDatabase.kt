@@ -13,13 +13,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrashLogEntity::class,
         TagEntity::class,
         MediaTagEntity::class,
+        CarriedTagEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = VeilDatabase.FingerprintMigration::class),
         AutoMigration(from = 3, to = 4, spec = VeilDatabase.TagsMigration::class),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class VeilDatabase : RoomDatabase() {

@@ -4,10 +4,13 @@ import com.syes.mgalery.data.db.MediaEntity
 import com.syes.mgalery.data.db.MediaWithFavorite
 import com.syes.mgalery.domain.model.MediaItem
 
-internal fun MediaWithFavorite.toDomain(): MediaItem = media.toDomain(isFavorite)
+internal fun MediaWithFavorite.toDomain(): MediaItem = media.toDomain(isFavorite, hasPrivateTags)
 
 /** Width/height as displayed: MediaStore reports them before the EXIF rotation. */
-internal fun MediaEntity.toDomain(isFavorite: Boolean): MediaItem {
+internal fun MediaEntity.toDomain(
+    isFavorite: Boolean,
+    hasPrivateTags: Boolean = false,
+): MediaItem {
     val rotated = orientation % 180 != 0
     return MediaItem(
         id = id,
@@ -21,5 +24,6 @@ internal fun MediaEntity.toDomain(isFavorite: Boolean): MediaItem {
         bucketId = bucketId,
         bucketName = bucketName,
         isFavorite = isFavorite,
+        hasPrivateTags = hasPrivateTags,
     )
 }

@@ -8,6 +8,7 @@ import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.tag.ObserveTagSearch
@@ -36,7 +37,7 @@ class SearchViewModelTest {
 
     private fun viewModel() = SearchViewModel(
         ObserveTags(tags),
-        ObserveTagSearch(media),
+        ObserveTagSearch(media, revealedTags()),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
     )

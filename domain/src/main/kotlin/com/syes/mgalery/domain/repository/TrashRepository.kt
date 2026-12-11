@@ -11,23 +11,24 @@ import kotlinx.coroutines.flow.Flow
  * MediaStore refused to build the request (logged): either way there is nothing to launch.
  */
 interface TrashRepository {
-    /** Pictures in the bin, most recently trashed first. */
-    fun pagedTrash(): Flow<PagingData<MediaItem>>
+    /** Pictures in the bin visible with [revealed], most recently trashed first. */
+    fun pagedTrash(revealed: Set<Long> = emptySet()): Flow<PagingData<MediaItem>>
 
-    fun trashCount(): Flow<Int>
+    fun trashCount(revealed: Set<Long> = emptySet()): Flow<Int>
 
     /** Moves visible pictures to the bin. */
     suspend fun requestTrash(mediaIds: List<Long>): ConsentRequest?
 
     suspend fun requestRestore(mediaIds: List<Long>): ConsentRequest?
 
-    suspend fun requestRestoreAll(): ConsentRequest?
+    /** Restores everything the bin shows ([revealed] as in [pagedTrash]). */
+    suspend fun requestRestoreAll(revealed: Set<Long> = emptySet()): ConsentRequest?
 
     /** Permanently deletes pictures that are in the bin. */
     suspend fun requestDelete(mediaIds: List<Long>): ConsentRequest?
 
-    /** Permanently deletes everything shown in the bin, whoever trashed it. */
-    suspend fun requestEmptyTrash(): ConsentRequest?
+    /** Permanently deletes everything the bin shows, whoever trashed it. */
+    suspend fun requestEmptyTrash(revealed: Set<Long> = emptySet()): ConsentRequest?
 
     /** Permanently deletes only what Veil trashed, after re-checking it against MediaStore. */
     suspend fun requestAutoEmpty(): ConsentRequest?

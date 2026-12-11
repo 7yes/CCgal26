@@ -27,10 +27,25 @@ import kotlinx.coroutines.withContext
  * - A volume that fails keeps its rows and gets no cursor (full scan next time); other volumes
  *   still sync. A volume that is only unmounted keeps its cursor.
  * - Keeps app data on the right picture: an indexed ID that comes back on another volume, or with
- *   another fingerprint on a volume whose cursor doesn't vouch for the MediaStore version, is
+ *   another fingerprint on a volume whose cursor doesn't vouch for the MediaStore version, may be
  *   another picture reusing the ID. Its old row is deleted first, so favorites, trash-log entries
- *   and tags cascade instead of moving. Vouched volumes never compare fingerprints: an edit made
- *   by another app keeps the picture's tags.
+ *   and regular tags cascade instead of moving; private tags stay on the ID. Vouched volumes never
+ *   compare fingerprints: an edit made by another app keeps the picture's tags. A cursor with the
+ *   current version that a partial grant left unverified still vouches for the rows its check
+ *   could see: only rows hidden at the time (unavailable) are compared.
+ * - Keeps private photos private, whatever MediaStore does (`MediaDao.store`), matching by
+ *   fingerprint on any volume and in every sync, and only ever adding private tags:
+ *   - every dropped row (gone, or its ID reused; by sync or refresh) pushes its **private** tags
+ *     to the indexed rows with its fingerprint (a copy indexed earlier: a move split across
+ *     passes) and carries them;
+ *   - a new ID, or a row whose fingerprint changed (indexed before the file was complete),
+ *     inherits the carried private tags and those of an unavailable row with its fingerprint
+ *     (a photo moved outside a partial grant).
+ *   Carried private tags are never forgotten by the sync: a rebuild may re-index a photo long
+ *   after Veil synced. Deleting the tag removes them, and removing it from a photo by hand
+ *   forgets those carried for that photo. Regular tags are carried and inherited only while
+ *   verifying, and forgotten once the volume completes a verifying sync with full access, the
+ *   only sync that writes a verified cursor.
  * - Keeps `trash_log` honest: entries of pictures that left the bin or were trashed again
  *   elsewhere (another DATE_EXPIRES) are pruned, and before every sync or refresh a volume's
  *   entries are dropped unless its stored cursor has the current MediaStore version.
@@ -60,9 +75,14 @@ class MediaSyncer @Inject constructor(
                     val cursor = previous.cursors[volume]
                     val plan = SyncPlanner.plan(access, previous.access, cursor, version)
                     val verify = !previous.vouchesFor(volume, version)
+                    val trustAvailable = previous.trustsAvailableRows(volume, version)
                     try {
-                        val generation = syncVolume(volume, plan, access, verify)
-                        put(volume, VolumeCursor(version, generation))
+                        val generation =
+                            syncVolume(volume, plan, access, verify, trustAvailable)
+                        // Under partial access a verifying sync can't see rows outside the
+                        // selection: the next sync verifies them.
+                        val verified = !verify || access == MediaAccess.FULL
+                        put(volume, VolumeCursor(version, generation, verified))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -103,14 +123,17 @@ class MediaSyncer @Inject constructor(
                     continue
                 }
                 val verify = !previous.vouchesFor(volume, version)
+                val trustAvailable = previous.trustsAvailableRows(volume, version)
                 val found = HashSet<Long>()
                 source.scanIds(volume, volumeIds) { rows ->
                     rows.forEach { found += it.id }
-                    dao.store(rows.map { it.toEntity() }, verify)
+                    dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
                 }
                 val gone = volumeIds.filterNot { it in found }
                 if (access == MediaAccess.FULL) {
-                    gone.chunked(SQL_CHUNK).forEach { dao.delete(it) }
+                    // A gone row may be a picture whose ID changed: keep its private tags, and
+                    // while verifying its regular ones too.
+                    gone.chunked(SQL_CHUNK).forEach { drop(it, verify) }
                 } else {
                     gone.chunked(SQL_CHUNK).forEach { dao.setAvailable(it, available = false) }
                 }
@@ -122,14 +145,15 @@ class MediaSyncer @Inject constructor(
 
     /**
      * A new MediaStore version may reuse IDs, so a logged ID could point at a picture Veil never
-     * trashed. Only a stored cursor with the current version vouches for a volume's IDs.
+     * trashed. Only a stored cursor with the current version keeps the log (Veil only trashes rows
+     * it can see, and `refresh` re-reads them).
      */
     private suspend fun forgetLogsOfChangedVolumes(
         mounted: Map<String, String>,
         previous: SyncState,
     ) {
         for ((volume, version) in mounted) {
-            if (!previous.vouchesFor(volume, version)) trashDao.forgetVolume(volume)
+            if (!previous.versionMatches(volume, version)) trashDao.forgetVolume(volume)
         }
     }
 
@@ -139,21 +163,26 @@ class MediaSyncer @Inject constructor(
         plan: ScanPlan,
         access: MediaAccess,
         verify: Boolean,
+        trustAvailable: Boolean,
     ): Long {
         // Snapshot first: anything that changes while we scan gets a higher generation and is re-read next time.
         val generation = source.generation(volume)
         val scanned = HashSet<Long>()
         source.scan(volume, (plan as? ScanPlan.Incremental)?.sinceGeneration) { rows ->
             rows.forEach { scanned += it.id }
-            dao.store(rows.map { it.toEntity() }, verify)
+            dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
         }
         // A long scan is not a snapshot, so presence always comes from the compact ID query.
         val present = source.ids(volume)
         val indexed = dao.idsIn(volume).toHashSet()
         val unread = if (verify) {
             // Every present row must pass the fingerprint check before the new cursor vouches for
-            // the volume: an indexed ID the scan skipped may be another picture now.
-            present.filterNot { it in scanned }
+            // the volume: an indexed ID the scan skipped may be another picture now. With
+            // [trustAvailable] the rows the last check saw (available) already passed it.
+            val unchecked = if (trustAvailable) dao.unavailableIdsIn(volume).toHashSet() else null
+            present.filter {
+                it !in scanned && (unchecked == null || it !in indexed || it in unchecked)
+            }
         } else {
             // In MediaStore but not in Room: skipped by the scan, or the index was reset while
             // cursors survived.
@@ -161,14 +190,18 @@ class MediaSyncer @Inject constructor(
         }
         if (unread.isNotEmpty()) {
             source.scanIds(volume, unread) { rows ->
-                dao.store(rows.map { it.toEntity() }, verify)
+                dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
             }
         }
         val missing = indexed.filterNot { it in present }
         if (access == MediaAccess.FULL) {
-            // Gone from MediaStore: drop the rows (favorites, trash log and tags cascade).
-            missing.chunked(SQL_CHUNK).forEach { dao.delete(it) }
+            // Gone from MediaStore: drop the rows (favorites and trash log cascade). Private tags
+            // are carried: the picture may come back under a new ID (late re-index, move).
+            missing.chunked(SQL_CHUNK).forEach { drop(it, verify) }
             dao.markVolumeAvailable(volume)
+            // Every present row was checked: carried regular tags nobody matched belong to gone
+            // pictures. Carried private tags stay (see the class doc).
+            if (verify) dao.forgetCarriedRegularTags(volume)
         } else {
             // Outside the user's selection: hide but keep, so favorites survive a later "Allow all".
             missing.chunked(SQL_CHUNK).forEach { dao.setAvailable(it, available = false) }
@@ -176,9 +209,27 @@ class MediaSyncer @Inject constructor(
         return generation
     }
 
-    /** Only a stored cursor with the current MediaStore version vouches for a volume's IDs. */
+    /**
+     * Deletes [ids], keeping their private tags (pushed to indexed twins and carried), and while
+     * verifying carrying their regular ones too.
+     */
+    private suspend fun drop(ids: List<Long>, verify: Boolean) {
+        if (verify) dao.dropKeepingTags(ids) else dao.dropKeepingPrivateTags(ids)
+    }
+
+    /** A cursor for the current version, verified: fingerprints needn't be compared. */
     private fun SyncState.vouchesFor(volume: String, version: String): Boolean =
+        cursors[volume]?.let { it.version == version && it.verified } == true
+
+    private fun SyncState.versionMatches(volume: String, version: String): Boolean =
         cursors[volume]?.version == version
+
+    /**
+     * A cursor for the current version that a partial grant left unverified: its check saw every
+     * row then available, so only unavailable ones need comparing. M3 cursors checked nothing.
+     */
+    private fun SyncState.trustsAvailableRows(volume: String, version: String): Boolean =
+        !fromLegacy && versionMatches(volume, version)
 
     private companion object {
         const val TAG = "MediaSyncer"

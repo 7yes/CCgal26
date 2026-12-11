@@ -14,6 +14,7 @@ import androidx.room.PrimaryKey
         Index(value = ["isTrashed", "isAvailable", "sortKey"]),
         Index(value = ["bucketId"]),
         Index(value = ["volumeName"]),
+        Index(value = ["volumeName", "fingerprint"]),
     ],
 )
 data class MediaEntity(
@@ -62,7 +63,11 @@ data class MediaEntity(
 )
 data class FavoriteEntity(@PrimaryKey val mediaId: Long, val addedAt: Long)
 
-data class MediaWithFavorite(@Embedded val media: MediaEntity, val isFavorite: Boolean)
+data class MediaWithFavorite(
+    @Embedded val media: MediaEntity,
+    val isFavorite: Boolean,
+    val hasPrivateTags: Boolean,
+)
 
 data class FolderRow(
     val bucketId: Long,
@@ -101,8 +106,16 @@ data class MediaUri(val id: Long, val uri: String)
 
 data class MediaVolume(val id: Long, val volumeName: String)
 
-/** What the sync compares to tell a reused MediaStore ID from the same picture. */
-data class MediaIdentity(val id: Long, val volumeName: String, val fingerprint: String)
+/**
+ * What the sync compares to tell a reused MediaStore ID from the same picture. [isAvailable]: a row
+ * hidden outside a partial grant missed the last check.
+ */
+data class MediaIdentity(
+    val id: Long,
+    val volumeName: String,
+    val fingerprint: String,
+    val isAvailable: Boolean,
+)
 
 /**
  * A picture's identity beyond its MediaStore `_ID`: the file's byte size and pixel size. They
@@ -150,3 +163,27 @@ data class MediaTagEntity(val mediaId: Long, val tagId: Long)
 data class TagCountRow(@Embedded val tag: TagEntity, val count: Int)
 
 data class TagUsageRow(val tagId: Long, val count: Int)
+
+/**
+ * Tags of a row the sync dropped, kept until the picture comes back under another MediaStore ID
+ * (a rebuild, a late re-index, a move), so a private photo never loses its private tag.
+ * **Private** tags are carried on every drop, matched by fingerprint alone (on any volume) and
+ * kept until the tag itself is deleted (cascade) or removed by hand from a picture with that
+ * fingerprint. Regular tags are carried only while verifying,
+ * matched on their volume, and forgotten once it completes a verifying sync with full access.
+ */
+@Entity(
+    tableName = "carried_tags",
+    primaryKeys = ["volumeName", "fingerprint", "tagId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TagEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tagId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    // fingerprint: private tags are matched by fingerprint alone.
+    indices = [Index(value = ["tagId"]), Index(value = ["fingerprint"])],
+)
+data class CarriedTagEntity(val volumeName: String, val fingerprint: String, val tagId: Long)

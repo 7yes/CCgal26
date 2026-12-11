@@ -8,6 +8,7 @@ import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.trash.ObservePagedTrash
@@ -34,7 +35,7 @@ class BinViewModelTest {
     }
 
     private fun viewModel() = BinViewModel(
-        ObservePagedTrash(trash),
+        ObservePagedTrash(trash, revealedTags()),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
         trashActions(trash),

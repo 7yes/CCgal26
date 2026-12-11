@@ -11,19 +11,33 @@ import com.syes.mgalery.domain.model.TagWithCount
 import com.syes.mgalery.domain.policy.TagNameCheck
 import com.syes.mgalery.domain.policy.TagNamePolicy
 import com.syes.mgalery.domain.repository.MediaRepository
+import com.syes.mgalery.domain.repository.RevealSelectionRepository
 import com.syes.mgalery.domain.repository.TagRepository
+import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
 class ObserveTags @Inject constructor(private val repository: TagRepository) {
     operator fun invoke(scope: TagScope): Flow<List<Tag>> = repository.tags(scope)
 }
 
-class ObserveTagsWithCounts @Inject constructor(private val repository: TagRepository) {
+class ObserveTagsWithCounts @Inject constructor(
+    private val repository: TagRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    /** Counts only pictures Veil shows right now (spec §3.4). */
+    @OptIn(ExperimentalCoroutinesApi::class)
     operator fun invoke(scope: TagScope): Flow<List<TagWithCount>> =
-        repository.tagsWithCounts(scope)
+        revealedTags().flatMapLatest { repository.tagsWithCounts(scope, it) }
+}
+
+class ObservePrivateTagsWithCounts @Inject constructor(private val repository: TagRepository) {
+    /** Veil Keys: private tags with inclusive counts. */
+    operator fun invoke(): Flow<List<TagWithCount>> = repository.privateTagsWithCounts()
 }
 
 class ObserveMediaTags @Inject constructor(private val repository: TagRepository) {
@@ -37,16 +51,26 @@ class ObserveTagCounts @Inject constructor(private val repository: TagRepository
         if (mediaIds.isEmpty()) flowOf(emptyMap()) else repository.tagCounts(mediaIds.toList())
 }
 
-class CreateTag @Inject constructor(private val repository: TagRepository) {
+class CreateTag @Inject constructor(
+    private val repository: TagRepository,
+    private val selection: RevealSelectionRepository,
+) {
+    /**
+     * A new private tag always starts hidden: the reveal selection is backed up but the database
+     * isn't, so a restored selection may hold the ID the new tag gets.
+     */
     suspend operator fun invoke(name: String, isPrivate: Boolean): TagEditResult {
         val existing = repository.tags(TagScope.ALL).first().map { it.name }
         return when (val check = TagNamePolicy.validate(name, existing)) {
             is TagNameCheck.Invalid -> TagEditResult.InvalidName(check.error)
 
             // Another create may have won since the check: the unique index refuses this one.
-            is TagNameCheck.Valid ->
-                repository.create(check.name, isPrivate)?.let { TagEditResult.Saved(it) }
+            is TagNameCheck.Valid -> {
+                val tag = repository.create(check.name, isPrivate)
+                if (tag != null && tag.isPrivate) selection.setRevealed(tag.id, revealed = false)
+                tag?.let { TagEditResult.Saved(it) }
                     ?: TagEditResult.InvalidName(TagNameError.DUPLICATE)
+            }
         }
     }
 }
@@ -78,9 +102,19 @@ class RenameTag @Inject constructor(private val repository: TagRepository) {
         repository.tags(TagScope.ALL).first().any { it.id == tagId }
 }
 
-class DeleteTag @Inject constructor(private val repository: TagRepository) {
-    /** False for the built-in tag (spec §3.3) or a tag that's already gone. */
-    suspend operator fun invoke(tagId: Long): Boolean = repository.delete(tagId)
+class DeleteTag @Inject constructor(
+    private val repository: TagRepository,
+    private val selection: RevealSelectionRepository,
+) {
+    /**
+     * False for the built-in tag (spec §3.3) or a tag that's already gone. A deleted tag leaves the
+     * reveal selection too (spec §3.5).
+     */
+    suspend operator fun invoke(tagId: Long): Boolean {
+        val deleted = repository.delete(tagId)
+        if (deleted) selection.setRevealed(tagId, revealed = false)
+        return deleted
+    }
 }
 
 class AssignTags @Inject constructor(private val repository: TagRepository) {
@@ -99,11 +133,15 @@ class RemoveTags @Inject constructor(private val repository: TagRepository) {
     }
 }
 
-class ObserveTagSearch @Inject constructor(private val repository: MediaRepository) {
+class ObserveTagSearch @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
     /** Visible pictures carrying every tag in [tagIds], newest first; nothing for no tags. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     operator fun invoke(tagIds: Set<Long>): Flow<PagingData<MediaItem>> = if (tagIds.isEmpty()) {
         flowOf(PagingData.empty())
     } else {
-        repository.pagedMedia(MediaFilter.Tagged(tagIds))
+        revealedTags().flatMapLatest { repository.pagedMedia(MediaFilter.Tagged(tagIds), it) }
     }
 }

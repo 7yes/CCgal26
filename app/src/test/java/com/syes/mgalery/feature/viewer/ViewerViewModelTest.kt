@@ -8,6 +8,7 @@ import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
@@ -40,8 +41,8 @@ class ViewerViewModelTest {
     private fun viewModel(mediaId: Long) = ViewerViewModel(
         MediaFilter.All,
         mediaId,
-        ObservePagedMedia(media),
-        GetMediaPosition(media),
+        ObservePagedMedia(media, revealedTags()),
+        GetMediaPosition(media, revealedTags()),
         ToggleFavorite(media),
         trashActions(trash),
     )

@@ -4,15 +4,27 @@ import androidx.paging.PagingData
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.repository.TrashRepository
+import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 
-class ObservePagedTrash @Inject constructor(private val repository: TrashRepository) {
-    operator fun invoke(): Flow<PagingData<MediaItem>> = repository.pagedTrash()
+class ObservePagedTrash @Inject constructor(
+    private val repository: TrashRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    operator fun invoke(): Flow<PagingData<MediaItem>> =
+        revealedTags().flatMapLatest { repository.pagedTrash(it) }
 }
 
-class ObserveTrashCount @Inject constructor(private val repository: TrashRepository) {
-    operator fun invoke(): Flow<Int> = repository.trashCount()
+class ObserveTrashCount @Inject constructor(
+    private val repository: TrashRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    operator fun invoke(): Flow<Int> = revealedTags().flatMapLatest { repository.trashCount(it) }
 }
 
 class RequestMoveToTrash @Inject constructor(private val repository: TrashRepository) {
@@ -25,8 +37,13 @@ class RequestRestore @Inject constructor(private val repository: TrashRepository
         if (mediaIds.isEmpty()) null else repository.requestRestore(mediaIds.toList())
 }
 
-class RequestRestoreAll @Inject constructor(private val repository: TrashRepository) {
-    suspend operator fun invoke(): ConsentRequest? = repository.requestRestoreAll()
+class RequestRestoreAll @Inject constructor(
+    private val repository: TrashRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    /** Only what the bin shows right now: hidden private pictures stay in the bin. */
+    suspend operator fun invoke(): ConsentRequest? =
+        repository.requestRestoreAll(revealedTags.current())
 }
 
 class RequestDeleteForever @Inject constructor(private val repository: TrashRepository) {
@@ -34,8 +51,13 @@ class RequestDeleteForever @Inject constructor(private val repository: TrashRepo
         if (mediaIds.isEmpty()) null else repository.requestDelete(mediaIds.toList())
 }
 
-class RequestEmptyTrash @Inject constructor(private val repository: TrashRepository) {
-    suspend operator fun invoke(): ConsentRequest? = repository.requestEmptyTrash()
+class RequestEmptyTrash @Inject constructor(
+    private val repository: TrashRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    /** Spec §3.2: deletes every item *shown* in the bin; hidden private pictures stay. */
+    suspend operator fun invoke(): ConsentRequest? =
+        repository.requestEmptyTrash(revealedTags.current())
 }
 
 class RequestAutoEmpty @Inject constructor(private val repository: TrashRepository) {

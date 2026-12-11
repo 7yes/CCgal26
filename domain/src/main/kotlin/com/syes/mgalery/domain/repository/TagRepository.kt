@@ -9,8 +9,11 @@ interface TagRepository {
     /** Tags in [scope], by name (ignoring case). */
     fun tags(scope: TagScope): Flow<List<Tag>>
 
-    /** Tags in [scope] with how many visible pictures carry each, by name. */
-    fun tagsWithCounts(scope: TagScope): Flow<List<TagWithCount>>
+    /** Tags in [scope] with how many pictures visible with [revealed] carry each, by name. */
+    fun tagsWithCounts(scope: TagScope, revealed: Set<Long> = emptySet()): Flow<List<TagWithCount>>
+
+    /** Private tags with inclusive counts (Veil Keys): every shown picture carrying each. */
+    fun privateTagsWithCounts(): Flow<List<TagWithCount>>
 
     /** The tags in [scope] on one picture, by name. */
     fun tagsOf(mediaId: Long, scope: TagScope): Flow<List<Tag>>

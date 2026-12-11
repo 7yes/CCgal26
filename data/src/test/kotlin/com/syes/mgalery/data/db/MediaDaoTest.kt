@@ -3,6 +3,7 @@ package com.syes.mgalery.data.db
 import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.testing.TestPager
+import com.syes.mgalery.data.testing.PRIMARY
 import com.syes.mgalery.data.testing.inMemoryDatabase
 import com.syes.mgalery.data.testing.mediaEntity
 import kotlinx.coroutines.flow.first
@@ -80,6 +81,7 @@ class MediaDaoTest {
                     favoritesOnly = false,
                     sortKey = row.sortKey,
                     id = row.id,
+                    revealedIds = emptyList(),
                 ),
             )
         }
@@ -101,7 +103,7 @@ class MediaDaoTest {
                 mediaEntity(4, sortKey = 200, bucketId = 20, bucketName = "WhatsApp"),
             ),
         )
-        val folders = dao.folders().first()
+        val folders = dao.folders(emptyList()).first()
 
         assertEquals(listOf(10L, 20L), folders.map { it.bucketId })
         assertEquals(2, folders[0].count)
@@ -115,11 +117,11 @@ class MediaDaoTest {
 
         assertEquals(
             CollectionRow(count = 2, coverUri = mediaEntity(2).uri, latest = 200),
-            dao.collection(favoritesOnly = false).first(),
+            dao.collection(favoritesOnly = false, revealedIds = emptyList()).first(),
         )
         assertEquals(
             CollectionRow(count = 1, coverUri = mediaEntity(1).uri, latest = 100),
-            dao.collection(favoritesOnly = true).first(),
+            dao.collection(favoritesOnly = true, revealedIds = emptyList()).first(),
         )
     }
 
@@ -172,7 +174,7 @@ class MediaDaoTest {
 
         assertEquals(
             listOf(mediaEntity(2).uri, mediaEntity(1).uri),
-            dao.visibleUris(listOf(1, 2, 3, 4)),
+            dao.visibleUris(listOf(1, 2, 3, 4), emptyList()),
         )
     }
 
@@ -223,11 +225,111 @@ class MediaDaoTest {
         assertEquals("external_primary", dao.get(1)?.volumeName)
     }
 
+    @Test
+    fun `store keeps private tags on a reused ID and drops regular ones`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        val ana = tag("Ana", isPrivate = true, listOf(1))
+        tag("Beach", isPrivate = false, listOf(1))
+
+        dao.store(listOf(mediaEntity(1, size = 2_000)), verify = true)
+
+        assertEquals(listOf(ana), tagIdsOf(1))
+    }
+
+    @Test
+    fun `a verifying store carries tags to a later row with the same fingerprint`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        val ana = tag("Ana", isPrivate = true, listOf(1))
+
+        dao.store(listOf(mediaEntity(1, size = 2_000)), verify = true)
+        dao.store(listOf(mediaEntity(5)), verify = true)
+
+        assertEquals(listOf(ana), tagIdsOf(5))
+        assertEquals(
+            listOf(CarriedTagEntity(PRIMARY, mediaFingerprint(1_000, 4_000, 3_000), ana)),
+            dao.carriedTags(),
+        )
+    }
+
+    @Test
+    fun `a verifying store gives a new ID the tags of its indexed twin`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        val ana = tag("Ana", isPrivate = true, listOf(1))
+
+        dao.store(listOf(mediaEntity(5)), verify = true)
+
+        assertEquals(listOf(ana), tagIdsOf(5))
+    }
+
+    @Test
+    fun `only verifying stores inherit, and never for empty files`() = runTest {
+        dao.upsert(listOf(mediaEntity(1), mediaEntity(2, size = 0)))
+        tag("Ana", isPrivate = true, listOf(1, 2))
+
+        dao.store(listOf(mediaEntity(5)), verify = false)
+        dao.store(listOf(mediaEntity(6, size = 0)), verify = true)
+
+        assertEquals(emptyList<Long>(), tagIdsOf(5))
+        assertEquals(emptyList<Long>(), tagIdsOf(6))
+    }
+
+    @Test
+    fun `dropKeepingTags carries every tag, and only regular ones are forgotten`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        val ana = tag("Ana", isPrivate = true, listOf(1))
+        val beach = tag("Beach", isPrivate = false, listOf(1))
+
+        dao.dropKeepingTags(listOf(1))
+
+        assertEquals(null, dao.get(1))
+        assertEquals(listOf(ana, beach), dao.carriedTags().map { it.tagId })
+        dao.forgetCarriedRegularTags(PRIMARY)
+        assertEquals(listOf(ana), dao.carriedTags().map { it.tagId })
+    }
+
+    @Test
+    fun `dropKeepingPrivateTags carries only private tags`() = runTest {
+        dao.upsert(listOf(mediaEntity(1)))
+        val ana = tag("Ana", isPrivate = true, listOf(1))
+        tag("Beach", isPrivate = false, listOf(1))
+
+        dao.dropKeepingPrivateTags(listOf(1))
+
+        assertEquals(null, dao.get(1))
+        assertEquals(listOf(ana), dao.carriedTags().map { it.tagId })
+    }
+
+    @Test
+    fun `a normal store inherits carried private tags from any volume, not regular ones`() =
+        runTest {
+            dao.upsert(listOf(mediaEntity(1, volumeName = "1234-5678")))
+            val ana = tag("Ana", isPrivate = true, listOf(1))
+            tag("Beach", isPrivate = false, listOf(1))
+            dao.dropKeepingTags(listOf(1))
+
+            dao.store(listOf(mediaEntity(5)), verify = false)
+
+            assertEquals(listOf(ana), tagIdsOf(5))
+        }
+
+    private suspend fun tag(name: String, isPrivate: Boolean, mediaIds: List<Long>): Long {
+        val tagId = db.tagDao().insert(TagEntity(name = name, isPrivate = isPrivate))
+        db.tagDao().assign(mediaIds, listOf(tagId))
+        return tagId
+    }
+
+    private suspend fun tagIdsOf(mediaId: Long): List<Long> =
+        db.tagDao().tagsOf(mediaId, includeRegular = true, includePrivate = true).first()
+            .map { it.id }
+
     private suspend fun MediaDao.pageIds(
         bucketId: Long? = null,
         favoritesOnly: Boolean = false,
     ): List<Long> {
-        val page = TestPager(PagingConfig(pageSize = 50), paged(bucketId, favoritesOnly)).refresh()
+        val page = TestPager(
+            PagingConfig(pageSize = 50),
+            paged(bucketId, favoritesOnly, emptyList()),
+        ).refresh()
         return (page as PagingSource.LoadResult.Page).data.map { it.media.id }
     }
 }

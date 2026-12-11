@@ -1,7 +1,9 @@
 package com.syes.mgalery.data.sync
 
+import com.syes.mgalery.data.db.CarriedTagEntity
 import com.syes.mgalery.data.db.FavoriteEntity
 import com.syes.mgalery.data.db.MediaDao
+import com.syes.mgalery.data.db.TagEntity
 import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.db.mediaFingerprint
@@ -12,6 +14,7 @@ import com.syes.mgalery.data.testing.inMemoryDatabase
 import com.syes.mgalery.data.testing.mediaRow
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -486,8 +489,368 @@ class MediaSyncerTest {
         assertEquals(emptyList<Long>(), trashDao.loggedIds())
     }
 
+    @Test
+    fun `a private photo whose ID changes in a rebuild keeps its private tag`() = runTest {
+        source.add(mediaRow(1), mediaRow(2, size = 2_000))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        // The rebuilt MediaStore gives the same file the ID 7.
+        source.mounted[PRIMARY] = "v2"
+        source.remove(1)
+        source.add(mediaRow(7))
+
+        syncer.sync()
+
+        assertNull(dao.get(1))
+        assertEquals(setOf(ana), tagIdsOf(7))
+        // Carried private tags outlive the verified sync: a late re-index must stay private.
+        assertEquals(listOf(CarriedTagEntity(PRIMARY, PHOTO, ana)), dao.carriedTags())
+    }
+
+    @Test
+    fun `an ID reused by another file keeps its private tag, and the photo's new ID too`() =
+        runTest {
+            source.add(mediaRow(1))
+            syncer.sync()
+            val ana = tag("Ana", isPrivate = true, mediaId = 1)
+            val beach = tag("Beach", isPrivate = false, mediaId = 1)
+            source.mounted[PRIMARY] = "v2"
+            source.add(mediaRow(1, size = 2_000), mediaRow(7))
+
+            syncer.sync()
+
+            // The other file is hidden (the safe mistake); the photo keeps every tag.
+            assertEquals(setOf(ana), tagIdsOf(1))
+            assertEquals(setOf(ana, beach), tagIdsOf(7))
+        }
+
+    @Test
+    fun `a partial-access rebuild leaves the cursor unverified until full access`() = runTest {
+        source.add(mediaRow(1), mediaRow(2, size = 2_000))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        // ID 1 now holds another file; the photo is 7, outside the partial selection.
+        source.mounted[PRIMARY] = "v2"
+        source.add(mediaRow(1, size = 3_000), mediaRow(7))
+        access.current = MediaAccess.PARTIAL
+        source.selected = setOf(1L, 2L)
+
+        syncer.sync()
+
+        assertEquals(false, stateStore.state.cursors.getValue(PRIMARY).verified)
+        assertNull(dao.get(7))
+
+        access.current = MediaAccess.FULL
+        source.selected = null
+        syncer.sync()
+
+        assertEquals(setOf(ana), tagIdsOf(7))
+        assertEquals(true, stateStore.state.cursors.getValue(PRIMARY).verified)
+        assertEquals(listOf(CarriedTagEntity(PRIMARY, PHOTO, ana)), dao.carriedTags())
+    }
+
+    @Test
+    fun `refresh after a rebuild keeps the tags of a picture that is gone`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.mounted[PRIMARY] = "v2"
+        source.remove(1)
+
+        assertTrue(syncer.refresh(listOf(1)))
+        assertNull(dao.get(1))
+
+        source.add(mediaRow(7))
+        syncer.sync()
+        assertEquals(setOf(ana), tagIdsOf(7))
+    }
+
+    @Test
+    fun `a normal sync never copies tags to a new picture`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        tag("Ana", isPrivate = true, mediaId = 1)
+        // Another app copies the file: same size and pixels, new ID.
+        source.add(mediaRow(7, generation = 10))
+
+        syncer.sync()
+
+        assertEquals(emptySet<Long>(), tagIdsOf(7))
+    }
+
+    @Test
+    fun `a private photo re-indexed late after a rebuild stays private in a normal sync`() =
+        runTest {
+            val ana = privatePhotoMissedByARebuild()
+
+            // MediaStore re-indexes the photo later, under a new ID: a normal sync.
+            source.add(mediaRow(7, generation = 10))
+            syncer.sync()
+
+            assertEquals(setOf(ana), tagIdsOf(7))
+        }
+
+    @Test
+    fun `a private photo re-indexed late after a rebuild stays private in a verifying sync`() =
+        runTest {
+            val ana = privatePhotoMissedByARebuild()
+
+            source.mounted[PRIMARY] = "v3"
+            source.add(mediaRow(7, generation = 10))
+            syncer.sync()
+
+            assertEquals(setOf(ana), tagIdsOf(7))
+        }
+
+    @Test
+    fun `a private photo deleted elsewhere and added back keeps its private tag`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        tag("Beach", isPrivate = false, mediaId = 1)
+        source.remove(1)
+        syncer.sync()
+        assertNull(dao.get(1))
+
+        source.add(mediaRow(9, generation = 10))
+        syncer.sync()
+
+        // Regular tags aren't carried outside a verifying sync.
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `a private photo moved by another app within one sync keeps its private tag`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        // Copied to a new ID, then the original deleted.
+        source.remove(1)
+        source.add(mediaRow(9, generation = 10))
+
+        syncer.sync()
+
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `a private photo moved to another volume keeps its private tag`() = runTest {
+        source.mounted[CARD] = "s1"
+        source.add(mediaRow(1, volumeName = CARD))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        // Primary syncs first: the new row is stored before the card's row is dropped.
+        source.remove(1)
+        source.add(mediaRow(9, generation = 10))
+
+        syncer.sync()
+
+        assertNull(dao.get(1))
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `a private photo that left a volume comes back on another one still private`() = runTest {
+        source.mounted[CARD] = "s1"
+        source.add(mediaRow(1, volumeName = CARD))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.remove(1)
+        syncer.sync()
+
+        source.add(mediaRow(9, generation = 10))
+        syncer.sync()
+
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `under partial access an edit by another app keeps the picture's app data`() = runTest {
+        source.add(mediaRow(1), mediaRow(2, size = 2_000))
+        syncer.sync()
+        access.current = MediaAccess.PARTIAL
+        source.selected = setOf(1L)
+        source.mounted[PRIMARY] = "v2"
+        syncer.sync()
+        assertEquals(false, stateStore.state.cursors.getValue(PRIMARY).verified)
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        val beach = tag("Beach", isPrivate = false, mediaId = 1)
+        source.add(mediaRow(1, generation = 10, size = 3_000))
+
+        syncer.sync()
+
+        assertTrue(dao.isFavorite(1))
+        assertEquals(setOf(beach), tagIdsOf(1))
+        assertEquals(mediaFingerprint(3_000, 4_000, 3_000), dao.get(1)?.fingerprint)
+    }
+
+    @Test
+    fun `under partial access a row the last check couldn't see is still verified`() = runTest {
+        source.add(mediaRow(1), mediaRow(2, size = 2_000))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 2, addedAt = 0))
+        access.current = MediaAccess.PARTIAL
+        source.selected = setOf(1L)
+        source.mounted[PRIMARY] = "v2"
+        syncer.sync()
+        assertEquals(false, dao.get(2)?.isAvailable)
+        // ID 2 now holds another file, and the user adds it to the selection.
+        source.add(mediaRow(2, size = 5_000))
+        source.selected = setOf(1L, 2L)
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(2))
+        assertEquals(true, dao.get(2)?.isAvailable)
+        assertEquals(false, stateStore.state.cursors.getValue(PRIMARY).verified)
+    }
+
+    @Test
+    fun `a cursor migrated from M3 under partial access verifies every row`() = runTest {
+        source.add(mediaRow(1))
+        access.current = MediaAccess.PARTIAL
+        source.selected = setOf(1L)
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+        // M3 never compared fingerprints: ID 1 may already hold another file.
+        stateStore.state = SyncState(
+            access = MediaAccess.PARTIAL,
+            cursors = mapOf(PRIMARY to VolumeCursor("v1", 1, verified = false)),
+            fromLegacy = true,
+        )
+        source.add(mediaRow(1, size = 2_000))
+
+        syncer.sync()
+
+        assertFalse(dao.isFavorite(1))
+        assertEquals(false, stateStore.state.fromLegacy)
+    }
+
+    @Test
+    fun `a private photo moved in two passes keeps its private tag`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        // Another app copies the file; Veil syncs before it deletes the original.
+        source.add(mediaRow(9, generation = 10))
+        syncer.sync()
+        source.remove(1)
+
+        syncer.sync()
+
+        assertNull(dao.get(1))
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `a private photo moved to another volume in two passes keeps its private tag`() = runTest {
+        source.mounted[CARD] = "s1"
+        source.add(mediaRow(1, volumeName = CARD))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.add(mediaRow(9, generation = 10))
+        syncer.sync()
+        source.remove(1)
+
+        syncer.sync()
+
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    @Test
+    fun `a copy first indexed while empty inherits once its size is known`() = runTest {
+        assertIncompleteCopyInherits(mediaRow(9, generation = 10, size = 0))
+    }
+
+    @Test
+    fun `a copy first indexed without pixel size inherits once it is known`() = runTest {
+        assertIncompleteCopyInherits(mediaRow(9, generation = 10).copy(width = 0, height = 0))
+    }
+
+    @Test
+    fun `under partial access a moved photo picked later inherits the hidden row's tag`() =
+        runTest {
+            source.add(mediaRow(1), mediaRow(2, size = 2_000))
+            syncer.sync()
+            val ana = tag("Ana", isPrivate = true, mediaId = 1)
+            access.current = MediaAccess.PARTIAL
+            source.selected = setOf(2L)
+            syncer.sync()
+            assertEquals(false, dao.get(1)?.isAvailable)
+            // Moved by another app (new ID), then picked in the system picker.
+            source.remove(1)
+            source.add(mediaRow(9, generation = 10))
+            source.selected = setOf(2L, 9L)
+
+            syncer.sync()
+
+            assertEquals(setOf(ana), tagIdsOf(9))
+        }
+
+    @Test
+    fun `a private tag removed by hand is not given back after an ID change`() = runTest {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.remove(1)
+        syncer.sync()
+        source.add(mediaRow(9, generation = 10))
+        syncer.sync()
+        assertEquals(setOf(ana), tagIdsOf(9))
+        db.tagDao().remove(listOf(9), listOf(ana))
+        source.remove(9)
+        source.add(mediaRow(11, generation = 20))
+
+        syncer.sync()
+
+        assertEquals(emptySet<Long>(), tagIdsOf(11))
+    }
+
+    /** Photo 1 (Ana) is copied while incomplete, the original deleted, the copy completed. */
+    private suspend fun assertIncompleteCopyInherits(incomplete: MediaRow) {
+        source.add(mediaRow(1))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.add(incomplete)
+        syncer.sync()
+        source.remove(1)
+        syncer.sync()
+        assertEquals(emptySet<Long>(), tagIdsOf(9))
+
+        source.add(mediaRow(9, generation = 20))
+        syncer.sync()
+
+        assertEquals(setOf(ana), tagIdsOf(9))
+    }
+
+    /** Tags photo 1 Ana; a rebuild (v2) hasn't re-indexed it when Veil syncs. Returns Ana. */
+    private suspend fun privatePhotoMissedByARebuild(): Long {
+        source.add(mediaRow(1), mediaRow(2, size = 2_000))
+        syncer.sync()
+        val ana = tag("Ana", isPrivate = true, mediaId = 1)
+        source.mounted[PRIMARY] = "v2"
+        source.remove(1)
+        syncer.sync()
+        assertNull(dao.get(1))
+        assertEquals(true, stateStore.state.cursors.getValue(PRIMARY).verified)
+        return ana
+    }
+
+    private suspend fun tag(name: String, isPrivate: Boolean, mediaId: Long): Long {
+        val tagId = db.tagDao().insert(TagEntity(name = name, isPrivate = isPrivate))
+        db.tagDao().assign(listOf(mediaId), listOf(tagId))
+        return tagId
+    }
+
+    private suspend fun tagIdsOf(mediaId: Long): Set<Long> =
+        db.tagDao().tagsOf(mediaId, includeRegular = true, includePrivate = true).first()
+            .mapTo(HashSet()) { it.id }
+
     private companion object {
         /** A removable volume (an SD card). */
         const val CARD = "1234-5678"
+
+        /** The fingerprint of a default [mediaRow]. */
+        val PHOTO = mediaFingerprint(1_000, 4_000, 3_000)
     }
 }

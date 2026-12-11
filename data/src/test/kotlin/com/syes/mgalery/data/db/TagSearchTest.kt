@@ -79,11 +79,14 @@ class TagSearchTest {
         assertEquals(listOf(3L, 2L, 1L), order)
         order.forEachIndexed { index, id ->
             val row = checkNotNull(mediaDao.get(id))
-            assertEquals(index, mediaDao.countBeforeTagged(listOf(a), 1, row.sortKey, row.id))
+            assertEquals(
+                index,
+                mediaDao.countBeforeTagged(listOf(a), 1, row.sortKey, row.id, emptyList()),
+            )
         }
-        assertTrue(mediaDao.matchesTags(1, listOf(a), 1))
-        assertFalse(mediaDao.matchesTags(4, listOf(a), 1))
-        assertFalse(mediaDao.matchesTags(5, listOf(a), 1)) // trashed
+        assertTrue(mediaDao.matchesTags(1, listOf(a), 1, emptyList()))
+        assertFalse(mediaDao.matchesTags(4, listOf(a), 1, emptyList()))
+        assertFalse(mediaDao.matchesTags(5, listOf(a), 1, emptyList())) // trashed
     }
 
     @Test
@@ -104,7 +107,7 @@ class TagSearchTest {
         .map { it.id }
 
     private suspend fun pageIds(tagIds: List<Long>, tagCount: Int = tagIds.size): List<Long> {
-        val source = mediaDao.pagedTagged(tagIds, tagCount)
+        val source = mediaDao.pagedTagged(tagIds, tagCount, emptyList())
         val page = TestPager(PagingConfig(pageSize = 50), source).refresh()
         return (page as PagingSource.LoadResult.Page).data.map { it.media.id }
     }

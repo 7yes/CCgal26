@@ -5,8 +5,11 @@ import androidx.room.Dao
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-// What the Recycle bin shows: trashed pictures Veil can read now (M4 adds the private-tag rule here).
-private const val IN_BIN = "m.isTrashed = 1 AND m.isAvailable = 1"
+// In the bin and readable now, private or not (a selection the user made, auto-empty).
+private const val IN_BIN_ANY = "m.isTrashed = 1 AND m.isAvailable = 1"
+
+// What the Recycle bin shows: private pictures are hidden there too (spec §3.2, §3.4).
+private const val IN_BIN = "$IN_BIN_ANY AND $NOT_HIDDEN"
 
 @Dao
 interface TrashDao {
@@ -14,29 +17,32 @@ interface TrashDao {
     // MediaStore sets DATE_EXPIRES to trash time + 30 days for every trashed item, whoever trashed
     // it: ordering by it shows the most recently trashed first.
     @Query(
-        "SELECT m.*, (f.mediaId IS NOT NULL) AS isFavorite " +
+        "SELECT m.*, (f.mediaId IS NOT NULL) AS isFavorite, " +
+            "$HAS_PRIVATE_TAGS AS hasPrivateTags " +
             "FROM media m LEFT JOIN favorites f ON f.mediaId = m.id " +
             "WHERE $IN_BIN ORDER BY m.dateExpires DESC, m.id DESC",
     )
-    fun paged(): PagingSource<Int, MediaWithFavorite>
+    fun paged(revealedIds: List<Long>): PagingSource<Int, MediaWithFavorite>
 
     @Query("SELECT COUNT(*) FROM media m WHERE $IN_BIN")
-    fun count(): Flow<Int>
+    fun count(revealedIds: List<Long>): Flow<Int>
 
     /** Pictures among [ids] that are in the timeline (can be moved to the bin). */
     @Query("SELECT id, uri FROM media WHERE id IN (:ids) AND isTrashed = 0 AND isAvailable = 1")
     suspend fun trashable(ids: List<Long>): List<MediaUri>
 
-    @Query("SELECT m.id, m.uri FROM media m WHERE m.id IN (:ids) AND $IN_BIN")
+    /** Bin pictures among [ids] the user picked (restore / delete forever). */
+    @Query("SELECT m.id, m.uri FROM media m WHERE m.id IN (:ids) AND $IN_BIN_ANY")
     suspend fun inBin(ids: List<Long>): List<MediaUri>
 
+    /** Everything the bin shows (Restore all, Empty bin). */
     @Query("SELECT m.id, m.uri FROM media m WHERE $IN_BIN")
-    suspend fun allInBin(): List<MediaUri>
+    suspend fun allInBin(revealedIds: List<Long>): List<MediaUri>
 
     /** Auto-empty candidates: in the bin and still in the trash Veil put them in (same expiry). */
     @Query(
         "SELECT m.id, m.uri FROM media m JOIN trash_log t ON t.mediaId = m.id " +
-            "WHERE $IN_BIN AND m.dateExpires IS t.dateExpires",
+            "WHERE $IN_BIN_ANY AND m.dateExpires IS t.dateExpires",
     )
     suspend fun trashedByVeil(): List<MediaUri>
 

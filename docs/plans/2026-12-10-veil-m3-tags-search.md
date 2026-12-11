@@ -4918,3 +4918,14 @@ The Phase A code differs from Tasks 1–4 above in these reviewed ways (the code
   10. TalkBack: tri-state rows, the Create button, chips, named manager buttons.
   11. Process death with the Tags sheet open.
   12. Details: tag labels update live and a 40-character name ellipsizes.
+
+## Device verification (Task 10, 2026-12-11)
+
+- **Static checks:** `ktlintCheck`, `:domain:test` (42), `:data:testDebugUnitTest` (101), `:app:testDebugUnitTest` (143), `:app:lintDebug` (0 errors) and `:app:assembleDebug` are green at `55b834c`.
+- **The device run was stopped early at the user's request**, so no device results were recorded. The 21-row table and the 12 review checks above are still open. The emulator may have M3 installed (database v4) and settings changed mid-run (dark mode, rotation, TalkBack, MANAGE_MEDIA). Check them before the next device session.
+- **The highest-value checks to run by hand later:**
+  - the 2 → 4 migration keeps favorites and the bin;
+  - the tag picker with the keyboard up;
+  - the I1 Tags sheet over search results;
+  - fast typing in the three text fields;
+  - Search chips, AND results and the empty state.

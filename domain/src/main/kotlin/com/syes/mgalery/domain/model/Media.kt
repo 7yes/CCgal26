@@ -16,6 +16,8 @@ data class MediaItem(
     val bucketId: Long,
     val bucketName: String,
     val isFavorite: Boolean,
+    /** Carries at least one private tag (the 🔒 badge; spec §3.4). */
+    val hasPrivateTags: Boolean = false,
 )
 
 /** Which pictures a grid or the viewer shows. */
@@ -26,6 +28,12 @@ sealed interface MediaFilter {
 
     /** Tag search (spec §3.3): pictures carrying every tag in [tagIds]. */
     data class Tagged(val tagIds: Set<Long>) : MediaFilter
+
+    /**
+     * Veil Keys' Browse private (spec §3.5), inclusive: every picture with a private tag ([tagId]
+     * null) or with [tagId]. Never follows the strict rule.
+     */
+    data class Private(val tagId: Long?) : MediaFilter
 }
 
 /** An album tile. [name] is null for the built-in collections (the UI labels them). */

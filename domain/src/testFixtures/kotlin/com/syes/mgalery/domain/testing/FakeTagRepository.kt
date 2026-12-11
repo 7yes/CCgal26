@@ -44,12 +44,15 @@ class FakeTagRepository : TagRepository {
 
     override fun tags(scope: TagScope): Flow<List<Tag>> = tagsState.map { it.inScope(scope) }
 
-    override fun tagsWithCounts(scope: TagScope): Flow<List<TagWithCount>> =
+    override fun tagsWithCounts(scope: TagScope, revealed: Set<Long>): Flow<List<TagWithCount>> =
         combine(tagsState, assignments) { tags, pairs ->
             tags.inScope(scope).map { tag ->
                 TagWithCount(tag, pairs.count { it.second == tag.id })
             }
         }
+
+    override fun privateTagsWithCounts(): Flow<List<TagWithCount>> =
+        tagsWithCounts(TagScope.PRIVATE, emptySet())
 
     override fun tagsOf(mediaId: Long, scope: TagScope): Flow<List<Tag>> =
         combine(tagsState, assignments) { tags, pairs ->

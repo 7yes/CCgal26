@@ -2,10 +2,22 @@ package com.syes.mgalery.data.sync
 
 import com.syes.mgalery.domain.model.MediaAccess
 
-/** Per-volume progress: the MediaStore version and the highest generation already mirrored. */
-data class VolumeCursor(val version: String, val generation: Long)
+/**
+ * Per-volume progress: the MediaStore version and the highest generation already mirrored.
+ * [verified]: every row of the volume was checked against its fingerprint for this version. A
+ * verifying sync under partial access can't see rows outside the selection, so it isn't.
+ */
+data class VolumeCursor(val version: String, val generation: Long, val verified: Boolean = true)
 
-data class SyncState(val access: MediaAccess?, val cursors: Map<String, VolumeCursor>)
+/**
+ * [fromLegacy]: the cursors were migrated from M3, which never compared fingerprints, so not even
+ * the rows a partial grant showed were checked. Never stored: the next write drops the M3 key.
+ */
+data class SyncState(
+    val access: MediaAccess?,
+    val cursors: Map<String, VolumeCursor>,
+    val fromLegacy: Boolean = false,
+)
 
 sealed interface ScanPlan {
     /** Read every row of the volume. */

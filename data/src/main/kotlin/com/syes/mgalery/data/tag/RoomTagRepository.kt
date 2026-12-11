@@ -21,10 +21,14 @@ class RoomTagRepository @Inject constructor(private val dao: TagDao) : TagReposi
             .map { rows -> rows.map { it.toDomain() } }
             .distinctUntilChanged()
 
-    override fun tagsWithCounts(scope: TagScope): Flow<List<TagWithCount>> =
-        dao.tagsWithCounts(scope.includesRegular, scope.includesPrivate)
+    override fun tagsWithCounts(scope: TagScope, revealed: Set<Long>): Flow<List<TagWithCount>> =
+        dao.tagsWithCounts(scope.includesRegular, scope.includesPrivate, revealed.toList())
             .map { rows -> rows.map { TagWithCount(it.tag.toDomain(), it.count) } }
             .distinctUntilChanged()
+
+    override fun privateTagsWithCounts(): Flow<List<TagWithCount>> = dao.privateTagsWithCounts()
+        .map { rows -> rows.map { TagWithCount(it.tag.toDomain(), it.count) } }
+        .distinctUntilChanged()
 
     override fun tagsOf(mediaId: Long, scope: TagScope): Flow<List<Tag>> =
         dao.tagsOf(mediaId, scope.includesRegular, scope.includesPrivate)

@@ -71,12 +71,12 @@ A fast, private, professional-looking local photo gallery:
 - **Auto-lock:** Veil relocks whenever its activity leaves the foreground (`onStop`, excluding configuration changes and excluding Veil's own MediaStore consent requests). Next launch / return = locked. Opening the Sharesheet or "Open in Maps" leaves Veil and therefore relocks it.
 - Revealed private photos show a small 🔒 badge in grids.
 - While unlocked, the tag picker sheet lists all private tags so they can be assigned. If a photo gets a private tag not in the selection, it disappears immediately with a snackbar explaining why.
-- `FLAG_SECURE` is set on Veil's window while unlocked (blocks screenshots and blanks the Recents thumbnail).
+- No screenshot blocking (user decision 2026-12-11): Veil never sets `FLAG_SECURE`, so screenshots and the Recents thumbnail work even while unlocked.
 - If the device has no secure lock screen, private features are disabled with an explanation ("Set a screen lock to use Private tags"). Private photos stay hidden.
 
 ### 3.5 Veil Keys (second launcher entry, same install)
 - Separate launcher icon + label "Veil Keys", own task (`taskAffinity`), so it behaves like a separate app in launcher and Recents.
-- Every time it comes to the foreground it requires BiometricPrompt; it relocks on `onStop`. `FLAG_SECURE` always on.
+- Every time it comes to the foreground it requires BiometricPrompt; it relocks on `onStop`. No screenshot blocking (user decision 2026-12-11): no `FLAG_SECURE`; the one set since M0 is removed in M4.
 - Contents:
   1. **Show in Veil:** a switch per private tag → edits the persisted reveal selection.
   2. **Browse private** (inclusive rule): "All private" = every photo with ≥ 1 private tag; selecting one private tag = every photo with that tag, regardless of its other private tags. Opens the same viewer/details.
@@ -277,7 +277,7 @@ abstract class MviViewModel<S : UiState, I : UiIntent, E : UiEffect>(initial: S)
 - **`:domain`** (JUnit, coroutines-test, Turbine): all policies (incl. ana + house case, inclusive browse, 5-minute grace boundary, tag validation) and use cases with fake repositories.
 - **`:data`** (Robolectric + Room in-memory): visibility SQL, AND search + newest-first order, album counts/covers exclude hidden photos, trash_log lifecycle, reveal-selection persistence, sync diff against a fake MediaStore source.
 - **`:app`**: ViewModel intent → state/effect tests; Compose UI tests for multi-select, lock/unlock visibility, Keys selection switches, bin restore; light/dark previews for every screen.
-- **Manual (emulator / device):** trash/restore/empty with and without `MANAGE_MEDIA`, worker spike, biometric flows, FLAG_SECURE in Recents, share to another app.
+- **Manual (emulator / device):** trash/restore/empty with and without `MANAGE_MEDIA`, worker spike, biometric flows, screenshots work in Veil and Veil Keys (no screenshot blocking), share to another app.
 
 ## 9. Milestones
 | # | Milestone | Delivers |
@@ -286,7 +286,7 @@ abstract class MviViewModel<S : UiState, I : UiIntent, E : UiEffect>(initial: S)
 | M1 | Core gallery | Onboarding/permissions, MediaStore sync, Photos timeline, Albums, folders, Viewer + zoom, Details, Favorites, pinch columns |
 | M2 | Select, share & bin | Multi-select + drag, share, trash + undo, Recycle bin (restore, empty), auto-empty after leaving (grace timer, worker, on-open fallback) |
 | M3 | Tags & search | Tag picker sheet, Tag manager, Search (AND, newest first) |
-| M4 | Private & Veil Keys | Private tags, lock/unlock + strict filter, FLAG_SECURE, auto-lock, KeysActivity (selection, browse private, manage private tags) |
+| M4 | Private & Veil Keys | Private tags, lock/unlock + strict filter, auto-lock (no screenshot blocking; Keys' `FLAG_SECURE` removed), KeysActivity (selection, browse private, manage private tags) |
 | Later | Phase 2 | Encrypted vault, videos, ML Kit tags, duplicate finder |
 
 Each milestone ends with a building app, passing tests, and a manual check on an emulator.

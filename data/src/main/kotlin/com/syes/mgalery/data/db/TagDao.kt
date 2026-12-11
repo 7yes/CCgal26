@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 // Which tags a scope lists (TagScope.REGULAR / PRIVATE / ALL).
@@ -22,7 +23,18 @@ interface TagDao {
         "SELECT t.*, (SELECT COUNT(*) FROM media_tags mt JOIN media m ON m.id = mt.mediaId " +
             "WHERE mt.tagId = t.id AND $VISIBLE) AS count FROM tags t WHERE $IN_SCOPE $BY_NAME",
     )
-    fun tagsWithCounts(includeRegular: Boolean, includePrivate: Boolean): Flow<List<TagCountRow>>
+    fun tagsWithCounts(
+        includeRegular: Boolean,
+        includePrivate: Boolean,
+        revealedIds: List<Long>,
+    ): Flow<List<TagCountRow>>
+
+    /** Veil Keys' private tags with inclusive counts: every shown picture carrying each. */
+    @Query(
+        "SELECT t.*, (SELECT COUNT(*) FROM media_tags mt JOIN media m ON m.id = mt.mediaId " +
+            "WHERE mt.tagId = t.id AND $SHOWN) AS count FROM tags t WHERE t.isPrivate = 1 $BY_NAME",
+    )
+    fun privateTagsWithCounts(): Flow<List<TagCountRow>>
 
     @Query(
         "SELECT t.* FROM tags t JOIN media_tags mt ON mt.tagId = t.id " +
@@ -61,6 +73,24 @@ interface TagDao {
     )
     suspend fun assign(mediaIds: List<Long>, tagIds: List<Long>)
 
+    /**
+     * Removes [tagIds] from [mediaIds]. A private tag removed by hand is also forgotten where the
+     * sync carried it for those pictures' fingerprints, so a later ID change doesn't undo a
+     * deliberate un-hide.
+     */
+    @Transaction
+    suspend fun remove(mediaIds: List<Long>, tagIds: List<Long>) {
+        forgetCarriedPrivateTags(mediaIds, tagIds)
+        removeAssignments(mediaIds, tagIds)
+    }
+
     @Query("DELETE FROM media_tags WHERE mediaId IN (:mediaIds) AND tagId IN (:tagIds)")
-    suspend fun remove(mediaIds: List<Long>, tagIds: List<Long>)
+    suspend fun removeAssignments(mediaIds: List<Long>, tagIds: List<Long>)
+
+    @Query(
+        "DELETE FROM carried_tags WHERE tagId IN (:tagIds) " +
+            "AND tagId IN (SELECT id FROM tags WHERE isPrivate = 1) " +
+            "AND fingerprint IN (SELECT fingerprint FROM media WHERE id IN (:mediaIds))",
+    )
+    suspend fun forgetCarriedPrivateTags(mediaIds: List<Long>, tagIds: List<Long>)
 }

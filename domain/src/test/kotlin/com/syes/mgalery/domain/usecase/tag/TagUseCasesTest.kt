@@ -5,6 +5,7 @@ import com.syes.mgalery.domain.model.TagEditResult
 import com.syes.mgalery.domain.model.TagNameError
 import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.repository.TagRepository
+import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -16,10 +17,11 @@ import org.junit.Test
 class TagUseCasesTest {
 
     private val tags = FakeTagRepository()
+    private val selection = FakeRevealSelectionRepository()
 
     @Test
     fun `create trims the name and stores a regular tag`() = runTest {
-        val result = CreateTag(tags)("  Beach ", isPrivate = false)
+        val result = CreateTag(tags, selection)("  Beach ", isPrivate = false)
 
         val saved = (result as TagEditResult.Saved).tag
         assertEquals("Beach", saved.name)
@@ -28,16 +30,28 @@ class TagUseCasesTest {
     }
 
     @Test
+    fun `a new private tag starts hidden even if a restored selection had its ID`() = runTest {
+        // The selection is backed up but the database isn't: a reused ID must not be revealed.
+        val nextId = tags.add("Old", isPrivate = true).id + 1
+        selection.state.value = setOf(nextId, Tag.PRIVATE_ID)
+
+        val result = CreateTag(tags, selection)("Ana", isPrivate = true)
+
+        assertEquals(nextId, (result as TagEditResult.Saved).tag.id)
+        assertEquals(setOf(Tag.PRIVATE_ID), selection.state.value)
+    }
+
+    @Test
     fun `create refuses a name any tag uses, private ones included`() = runTest {
         tags.add("Ana", isPrivate = true)
 
         assertEquals(
             TagEditResult.InvalidName(TagNameError.DUPLICATE),
-            CreateTag(tags)("ana", isPrivate = false),
+            CreateTag(tags, selection)("ana", isPrivate = false),
         )
         assertEquals(
             TagEditResult.InvalidName(TagNameError.DUPLICATE),
-            CreateTag(tags)("PRIVATE", isPrivate = false),
+            CreateTag(tags, selection)("PRIVATE", isPrivate = false),
         )
     }
 
@@ -45,11 +59,11 @@ class TagUseCasesTest {
     fun `create refuses empty and too long names`() = runTest {
         assertEquals(
             TagEditResult.InvalidName(TagNameError.EMPTY),
-            CreateTag(tags)("  ", isPrivate = false),
+            CreateTag(tags, selection)("  ", isPrivate = false),
         )
         assertEquals(
             TagEditResult.InvalidName(TagNameError.TOO_LONG),
-            CreateTag(tags)("a".repeat(41), isPrivate = false),
+            CreateTag(tags, selection)("a".repeat(41), isPrivate = false),
         )
     }
 
@@ -61,7 +75,7 @@ class TagUseCasesTest {
 
         assertEquals(
             TagEditResult.InvalidName(TagNameError.DUPLICATE),
-            CreateTag(racing)("Beach", isPrivate = false),
+            CreateTag(racing, selection)("Beach", isPrivate = false),
         )
     }
 
@@ -117,7 +131,7 @@ class TagUseCasesTest {
     @Test
     fun `the built-in Private tag can't be renamed or deleted`() = runTest {
         assertEquals(TagEditResult.NotAllowed, RenameTag(tags)(Tag.PRIVATE_ID, "Secret"))
-        assertFalse(DeleteTag(tags)(Tag.PRIVATE_ID))
+        assertFalse(DeleteTag(tags, selection)(Tag.PRIVATE_ID))
         assertEquals(listOf(FakeTagRepository.PRIVATE_TAG), tags.tags(TagScope.ALL).first())
     }
 
@@ -131,7 +145,7 @@ class TagUseCasesTest {
         val beach = tags.add("Beach")
         AssignTags(tags)(listOf(1L, 2L), listOf(beach.id))
 
-        assertTrue(DeleteTag(tags)(beach.id))
+        assertTrue(DeleteTag(tags, selection)(beach.id))
 
         assertEquals(emptySet<Pair<Long, Long>>(), tags.assignments.value)
     }
@@ -145,5 +159,25 @@ class TagUseCasesTest {
 
         RemoveTags(tags)(listOf(2L), listOf(beach.id))
         assertEquals(mapOf(beach.id to 1), ObserveTagCounts(tags)(listOf(1L, 2L)).first())
+    }
+
+    @Test
+    fun `deleting a private tag removes it from the reveal selection`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        val house = tags.add("House", isPrivate = true)
+        selection.state.value = setOf(ana.id, house.id)
+
+        assertTrue(DeleteTag(tags, selection)(ana.id))
+
+        assertEquals(setOf(house.id), selection.state.value)
+    }
+
+    @Test
+    fun `a refused delete leaves the selection alone`() = runTest {
+        selection.state.value = setOf(Tag.PRIVATE_ID)
+
+        assertFalse(DeleteTag(tags, selection)(Tag.PRIVATE_ID))
+
+        assertEquals(setOf(Tag.PRIVATE_ID), selection.state.value)
     }
 }

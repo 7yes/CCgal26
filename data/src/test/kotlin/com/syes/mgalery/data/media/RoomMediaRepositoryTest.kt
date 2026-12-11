@@ -76,4 +76,33 @@ class RoomMediaRepositoryTest {
         assertEquals(1, repository.positionOf(MediaFilter.All, 1))
         assertNull(repository.positionOf(MediaFilter.Favorites, 1))
     }
+
+    @Test
+    fun `positionOf hides a private picture until its tag is revealed`() = runTest {
+        db.mediaDao().upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100),
+                mediaEntity(2, sortKey = 200),
+                mediaEntity(3, sortKey = 300),
+            ),
+        )
+        val ana = db.tagDao().insert(TagEntity(name = "Ana", isPrivate = true))
+        db.tagDao().assign(listOf(3), listOf(ana))
+
+        assertNull(repository.positionOf(MediaFilter.All, 3))
+        assertEquals(1, repository.positionOf(MediaFilter.All, 1))
+        assertEquals(0, repository.positionOf(MediaFilter.All, 3, setOf(ana)))
+        assertEquals(2, repository.positionOf(MediaFilter.All, 1, setOf(ana)))
+    }
+
+    @Test
+    fun `private browsing positions are inclusive`() = runTest {
+        db.mediaDao().upsert(listOf(mediaEntity(1, sortKey = 100), mediaEntity(2, sortKey = 200)))
+        val ana = db.tagDao().insert(TagEntity(name = "Ana", isPrivate = true))
+        db.tagDao().assign(listOf(2), listOf(ana))
+
+        assertEquals(0, repository.positionOf(MediaFilter.Private(null), 2))
+        assertEquals(0, repository.positionOf(MediaFilter.Private(ana), 2))
+        assertNull(repository.positionOf(MediaFilter.Private(null), 1))
+    }
 }

@@ -101,7 +101,11 @@ class TagDaoTest {
 
         assertEquals(
             listOf(TagCountRow(TagEntity(beach, "Beach", isPrivate = false), count = 1)),
-            tagDao.tagsWithCounts(includeRegular = true, includePrivate = false).first(),
+            tagDao.tagsWithCounts(
+                includeRegular = true,
+                includePrivate = false,
+                revealedIds = emptyList(),
+            ).first(),
         )
     }
 

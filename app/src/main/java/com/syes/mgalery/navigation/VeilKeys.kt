@@ -55,6 +55,10 @@ sealed interface AlbumRef {
     /** Search results: the viewer pages through pictures carrying every one of [tagIds]. */
     @Serializable
     data class Tagged(val tagIds: List<Long>) : AlbumRef
+
+    /** Veil Keys' Browse private: [tagId] null = every private picture (inclusive). */
+    @Serializable
+    data class Private(val tagId: Long?) : AlbumRef
 }
 
 fun AlbumRef.toFilter(): MediaFilter = when (this) {
@@ -62,6 +66,7 @@ fun AlbumRef.toFilter(): MediaFilter = when (this) {
     AlbumRef.Favorites -> MediaFilter.Favorites
     is AlbumRef.Folder -> MediaFilter.Folder(bucketId)
     is AlbumRef.Tagged -> MediaFilter.Tagged(tagIds.toSet())
+    is AlbumRef.Private -> MediaFilter.Private(tagId)
 }
 
 fun Album.toRef(): AlbumRef = when (val albumFilter = filter) {
@@ -69,6 +74,7 @@ fun Album.toRef(): AlbumRef = when (val albumFilter = filter) {
     MediaFilter.Favorites -> AlbumRef.Favorites
     is MediaFilter.Folder -> AlbumRef.Folder(albumFilter.bucketId, name.orEmpty())
     is MediaFilter.Tagged -> AlbumRef.Tagged(albumFilter.tagIds.sorted())
+    is MediaFilter.Private -> AlbumRef.Private(albumFilter.tagId)
 }
 
 @Composable
@@ -77,4 +83,5 @@ fun AlbumRef.title(): String = when (this) {
     AlbumRef.Favorites -> stringResource(R.string.album_favorites)
     is AlbumRef.Folder -> name
     is AlbumRef.Tagged -> stringResource(R.string.tab_search)
+    is AlbumRef.Private -> stringResource(R.string.keys_tab_browse)
 }

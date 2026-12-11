@@ -2,6 +2,7 @@
     <string name="app_name">Veil</string>
     <string name="keys_app_name">Veil Keys</string>
     <string name="placeholder_keys_subtitle">Choose which private tags Veil can reveal.</string>
+    <string name="keys_tab_browse">Browse private</string>
 
     <!-- Common -->
     <string name="action_open">Open</string>

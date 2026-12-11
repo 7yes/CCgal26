@@ -14,7 +14,7 @@ data class FakeConsentRequest(override val kind: ConsentKind, override val media
 
 /**
  * In-memory bin. Requests are built for the IDs passed in (null when there are none);
- * [completed] records every outcome.
+ * [completed] records every outcome. The fake has no private rule (revealed sets are ignored).
  */
 class FakeTrashRepository : TrashRepository {
     /** The bin's content, most recently trashed first. */
@@ -31,20 +31,23 @@ class FakeTrashRepository : TrashRepository {
     /** Runs at the start of [complete] (e.g. to hold a completion in progress). */
     var onComplete: suspend () -> Unit = {}
 
-    override fun pagedTrash(): Flow<PagingData<MediaItem>> = trashed.map { PagingData.from(it) }
+    override fun pagedTrash(revealed: Set<Long>): Flow<PagingData<MediaItem>> =
+        trashed.map { PagingData.from(it) }
 
-    override fun trashCount(): Flow<Int> = trashed.map { it.size }
+    override fun trashCount(revealed: Set<Long>): Flow<Int> = trashed.map { it.size }
 
     override suspend fun requestTrash(mediaIds: List<Long>) = request(ConsentKind.TRASH, mediaIds)
 
     override suspend fun requestRestore(mediaIds: List<Long>) =
         request(ConsentKind.RESTORE, mediaIds)
 
-    override suspend fun requestRestoreAll() = request(ConsentKind.RESTORE, binIds())
+    override suspend fun requestRestoreAll(revealed: Set<Long>) =
+        request(ConsentKind.RESTORE, binIds())
 
     override suspend fun requestDelete(mediaIds: List<Long>) = request(ConsentKind.DELETE, mediaIds)
 
-    override suspend fun requestEmptyTrash() = request(ConsentKind.DELETE, binIds())
+    override suspend fun requestEmptyTrash(revealed: Set<Long>) =
+        request(ConsentKind.DELETE, binIds())
 
     override suspend fun requestAutoEmpty(): ConsentRequest? {
         onRequestAutoEmpty()

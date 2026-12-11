@@ -14,6 +14,8 @@ import com.syes.mgalery.data.db.TagDao
 import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.media.RoomMediaRepository
+import com.syes.mgalery.data.privacy.DataStoreRevealSelectionRepository
+import com.syes.mgalery.data.privacy.InMemoryLockRepository
 import com.syes.mgalery.data.settings.DataStoreSettingsRepository
 import com.syes.mgalery.data.sync.AndroidMediaStoreSource
 import com.syes.mgalery.data.sync.DataStoreSyncStateStore
@@ -29,8 +31,10 @@ import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.data.trash.WorkManagerAutoEmptyScheduler
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
 import com.syes.mgalery.domain.repository.AutoEmptyScheduler
+import com.syes.mgalery.domain.repository.LockRepository
 import com.syes.mgalery.domain.repository.MediaAccessRepository
 import com.syes.mgalery.domain.repository.MediaRepository
+import com.syes.mgalery.domain.repository.RevealSelectionRepository
 import com.syes.mgalery.domain.repository.SettingsRepository
 import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.repository.TrashRepository
@@ -99,6 +103,15 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTagRepository(impl: RoomTagRepository): TagRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLockRepository(impl: InMemoryLockRepository): LockRepository
+
+    @Binds
+    abstract fun bindRevealSelectionRepository(
+        impl: DataStoreRevealSelectionRepository,
+    ): RevealSelectionRepository
 
     @Binds
     abstract fun bindConsentRequestFactory(

@@ -34,46 +34,87 @@ class RoomMediaRepository @Inject constructor(
     private val detailsReader: MediaDetailsReader,
 ) : MediaRepository {
 
-    override fun pagedMedia(filter: MediaFilter, startAt: Int): Flow<PagingData<MediaItem>> = Pager(
+    override fun pagedMedia(
+        filter: MediaFilter,
+        revealed: Set<Long>,
+        startAt: Int,
+    ): Flow<PagingData<MediaItem>> = Pager(
         config = PagingConfig(
             pageSize = PAGE_SIZE,
             enablePlaceholders = true,
             jumpThreshold = PAGE_SIZE * 3,
         ),
         initialKey = startAt,
-        pagingSourceFactory = { pagingSource(filter) },
+        pagingSourceFactory = { pagingSource(filter, revealed.toList()) },
     ).flow.map { page -> page.map { it.toDomain() } }
 
-    override fun albums(): Flow<Albums> = combine(
-        dao.collection(favoritesOnly = false),
-        dao.collection(favoritesOnly = true),
-        dao.folders(),
-    ) { all, favorites, folders ->
-        Albums(
-            all = Album(MediaFilter.All, name = null, coverUri = all.coverUri, count = all.count),
-            favorites = Album(
-                MediaFilter.Favorites,
-                name = null,
-                coverUri = favorites.coverUri,
-                count = favorites.count,
-            ),
-            folders = folders.map {
-                Album(MediaFilter.Folder(it.bucketId), it.bucketName, it.coverUri, it.count)
-            },
-        )
-    }.distinctUntilChanged()
+    override fun albums(revealed: Set<Long>): Flow<Albums> {
+        val ids = revealed.toList()
+        return combine(
+            dao.collection(favoritesOnly = false, revealedIds = ids),
+            dao.collection(favoritesOnly = true, revealedIds = ids),
+            dao.folders(ids),
+        ) { all, favorites, folders ->
+            Albums(
+                all = Album(
+                    MediaFilter.All,
+                    name = null,
+                    coverUri = all.coverUri,
+                    count = all.count,
+                ),
+                favorites = Album(
+                    MediaFilter.Favorites,
+                    name = null,
+                    coverUri = favorites.coverUri,
+                    count = favorites.count,
+                ),
+                folders = folders.map {
+                    Album(MediaFilter.Folder(it.bucketId), it.bucketName, it.coverUri, it.count)
+                },
+            )
+        }.distinctUntilChanged()
+    }
 
-    override suspend fun positionOf(filter: MediaFilter, mediaId: Long): Int? {
+    override suspend fun positionOf(filter: MediaFilter, mediaId: Long, revealed: Set<Long>): Int? {
         val item = dao.get(mediaId)?.takeIf { !it.isTrashed && it.isAvailable } ?: return null
-        if (filter is MediaFilter.Tagged) {
-            val tagIds = filter.tagIds.toList()
-            if (tagIds.isEmpty() || !dao.matchesTags(mediaId, tagIds, tagIds.size)) return null
-            return dao.countBeforeTagged(tagIds, tagIds.size, item.sortKey, item.id)
+        val ids = revealed.toList()
+        return when (filter) {
+            // Veil Keys browses inclusively: the strict rule doesn't apply.
+            is MediaFilter.Private ->
+                if (dao.matchesPrivate(mediaId, filter.tagId)) {
+                    dao.countBeforePrivate(filter.tagId, item.sortKey, item.id)
+                } else {
+                    null
+                }
+
+            is MediaFilter.Tagged -> {
+                val tagIds = filter.tagIds.toList()
+                if (tagIds.isEmpty() || !dao.matchesTags(mediaId, tagIds, tagIds.size, ids)) {
+                    null
+                } else {
+                    dao.countBeforeTagged(tagIds, tagIds.size, item.sortKey, item.id, ids)
+                }
+            }
+
+            else -> {
+                val query = filter.toQuery()
+                when {
+                    !dao.isVisible(mediaId, ids) -> null
+
+                    query.bucketId != null && item.bucketId != query.bucketId -> null
+
+                    query.favoritesOnly && !dao.isFavorite(mediaId) -> null
+
+                    else -> dao.countBefore(
+                        query.bucketId,
+                        query.favoritesOnly,
+                        item.sortKey,
+                        item.id,
+                        ids,
+                    )
+                }
+            }
         }
-        val query = filter.toQuery()
-        if (query.bucketId != null && item.bucketId != query.bucketId) return null
-        if (query.favoritesOnly && !dao.isFavorite(mediaId)) return null
-        return dao.countBefore(query.bucketId, query.favoritesOnly, item.sortKey, item.id)
     }
 
     override suspend fun details(mediaId: Long): MediaDetails? {
@@ -87,7 +128,8 @@ class RoomMediaRepository @Inject constructor(
 
     // One query keeps the newest-first order; selections stay far below SQLite's 32,766-parameter
     // limit (API 35+), as in toggleFavorites.
-    override suspend fun urisOf(mediaIds: List<Long>): List<String> = dao.visibleUris(mediaIds)
+    override suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long>): List<String> =
+        dao.visibleUris(mediaIds, revealed.toList())
 
     override suspend fun sync() {
         try {
@@ -102,20 +144,27 @@ class RoomMediaRepository @Inject constructor(
     override fun externalChanges(): Flow<Unit> = source.changes()
 
     // A tag search passes its distinct IDs and their count (the AND rule's HAVING clause).
-    private fun pagingSource(filter: MediaFilter): PagingSource<Int, MediaWithFavorite> =
-        when (filter) {
-            is MediaFilter.Tagged -> filter.tagIds.toList().let { dao.pagedTagged(it, it.size) }
-            else -> filter.toQuery().let { dao.paged(it.bucketId, it.favoritesOnly) }
-        }
+    private fun pagingSource(
+        filter: MediaFilter,
+        revealedIds: List<Long>,
+    ): PagingSource<Int, MediaWithFavorite> = when (filter) {
+        is MediaFilter.Private -> dao.pagedPrivate(filter.tagId)
+
+        is MediaFilter.Tagged ->
+            filter.tagIds.toList().let { dao.pagedTagged(it, it.size, revealedIds) }
+
+        else -> filter.toQuery().let { dao.paged(it.bucketId, it.favoritesOnly, revealedIds) }
+    }
 
     private data class Query(val bucketId: Long?, val favoritesOnly: Boolean)
 
-    /** Album filters only: tag searches have their own queries. */
+    /** Album filters only: tag searches and private browsing have their own queries. */
     private fun MediaFilter.toQuery(): Query = when (this) {
         MediaFilter.All -> Query(bucketId = null, favoritesOnly = false)
         MediaFilter.Favorites -> Query(bucketId = null, favoritesOnly = true)
         is MediaFilter.Folder -> Query(bucketId = bucketId, favoritesOnly = false)
         is MediaFilter.Tagged -> throw IllegalArgumentException("Tag searches use pagedTagged")
+        is MediaFilter.Private -> throw IllegalArgumentException("Use pagedPrivate")
     }
 
     private companion object {

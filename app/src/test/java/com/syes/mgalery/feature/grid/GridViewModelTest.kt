@@ -12,6 +12,7 @@ import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.GetMediaUris
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
@@ -44,11 +45,11 @@ class GridViewModelTest {
 
     private fun viewModel(mediaRepository: MediaRepository = media) = GridViewModel(
         MediaFilter.All,
-        ObservePagedMedia(mediaRepository),
+        ObservePagedMedia(mediaRepository, revealedTags()),
         ObserveAppSettings(settings),
         SetGridColumns(settings),
         ToggleFavorite(mediaRepository),
-        GetMediaUris(mediaRepository),
+        GetMediaUris(mediaRepository, revealedTags()),
         trashActions(trash),
         clock,
     )

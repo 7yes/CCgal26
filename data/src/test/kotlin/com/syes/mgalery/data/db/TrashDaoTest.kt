@@ -44,7 +44,7 @@ class TrashDaoTest {
         )
 
         assertEquals(listOf(2L, 1L), pageIds())
-        assertEquals(2, trashDao.count().first())
+        assertEquals(2, trashDao.count(emptyList()).first())
     }
 
     @Test
@@ -59,8 +59,8 @@ class TrashDaoTest {
 
         assertEquals(listOf(1L), trashDao.trashable(listOf(1, 2, 3)).map { it.id })
         assertEquals(listOf(2L), trashDao.inBin(listOf(1, 2, 3)).map { it.id })
-        assertEquals(listOf(2L), trashDao.allInBin().map { it.id })
-        assertEquals(mediaEntity(2).uri, trashDao.allInBin().single().uri)
+        assertEquals(listOf(2L), trashDao.allInBin(emptyList()).map { it.id })
+        assertEquals(mediaEntity(2).uri, trashDao.allInBin(emptyList()).single().uri)
     }
 
     @Test
@@ -124,7 +124,7 @@ class TrashDaoTest {
     }
 
     private suspend fun pageIds(): List<Long> {
-        val page = TestPager(PagingConfig(pageSize = 50), trashDao.paged()).refresh()
+        val page = TestPager(PagingConfig(pageSize = 50), trashDao.paged(emptyList())).refresh()
         return (page as PagingSource.LoadResult.Page).data.map { it.media.id }
     }
 }

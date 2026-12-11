@@ -101,6 +101,27 @@ class VeilDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `version 4 migrates to 5 with an empty carry-over table`() = runTest {
+        createDatabase(version = 4) {
+            execSQL(insertMedia(id = 1))
+            execSQL("INSERT INTO tags (id, name, isPrivate, isBuiltIn) VALUES (1, 'Private', 1, 1)")
+            execSQL("INSERT INTO media_tags (mediaId, tagId) VALUES (1, 1)")
+        }
+
+        withLatest { db ->
+            val dao = db.mediaDao()
+            assertEquals(emptyList<CarriedTagEntity>(), dao.carriedTags())
+            assertEquals(
+                listOf(1L),
+                db.tagDao().tagsOf(1, includeRegular = true, includePrivate = true).first()
+                    .map { it.id },
+            )
+            dao.dropKeepingTags(listOf(1))
+            assertEquals(listOf(1L), dao.carriedTags().map { it.tagId })
+        }
+    }
+
     private suspend fun withLatest(block: suspend (VeilDatabase) -> Unit) {
         val db = Room.databaseBuilder(context, VeilDatabase::class.java, NAME)
             .allowMainThreadQueries()

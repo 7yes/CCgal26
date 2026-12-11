@@ -11,6 +11,15 @@ import kotlinx.coroutines.flow.Flow
 
 private const val FROM_WITH_FAVORITES = "FROM media m LEFT JOIN favorites f ON f.mediaId = m.id"
 
+// A grid row: the picture, its favorite flag and whether it carries a private tag.
+private const val ROW_COLUMNS =
+    "m.*, (f.mediaId IS NOT NULL) AS isFavorite, $HAS_PRIVATE_TAGS AS hasPrivateTags"
+
+private const val NEWEST_FIRST = "ORDER BY m.sortKey DESC, m.id DESC"
+
+// Ordered before (sortKey, id) in NEWEST_FIRST: counting these gives an item's index.
+private const val BEFORE = "(m.sortKey > :sortKey OR (m.sortKey = :sortKey AND m.id > :id))"
+
 // One query serves All (null, 0), Favorites (null, 1) and a folder (bucketId, 0).
 private const val FILTER =
     "(:bucketId IS NULL OR m.bucketId = :bucketId) " +
@@ -21,41 +30,79 @@ private const val HAS_ALL_TAGS =
     "m.id IN (SELECT mediaId FROM media_tags WHERE tagId IN (:tagIds) " +
         "GROUP BY mediaId HAVING COUNT(DISTINCT tagId) = :tagCount)"
 
+/**
+ * Every query that shows, counts or searches pictures takes `revealedIds` (the strict private
+ * rule, [VISIBLE]); the private browse queries are inclusive and don't.
+ */
 @Dao
 interface MediaDao {
 
-    @Query(
-        "SELECT m.*, (f.mediaId IS NOT NULL) AS isFavorite $FROM_WITH_FAVORITES " +
-            "WHERE $VISIBLE AND $FILTER ORDER BY m.sortKey DESC, m.id DESC",
-    )
-    fun paged(bucketId: Long?, favoritesOnly: Boolean): PagingSource<Int, MediaWithFavorite>
+    @Query("SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER $NEWEST_FIRST")
+    fun paged(
+        bucketId: Long?,
+        favoritesOnly: Boolean,
+        revealedIds: List<Long>,
+    ): PagingSource<Int, MediaWithFavorite>
 
     /** Number of visible items ordered before (sortKey, id) — the item's index in [paged]. */
-    @Query(
-        "SELECT COUNT(*) $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER " +
-            "AND (m.sortKey > :sortKey OR (m.sortKey = :sortKey AND m.id > :id))",
-    )
-    suspend fun countBefore(bucketId: Long?, favoritesOnly: Boolean, sortKey: Long, id: Long): Int
+    @Query("SELECT COUNT(*) $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER AND $BEFORE")
+    suspend fun countBefore(
+        bucketId: Long?,
+        favoritesOnly: Boolean,
+        sortKey: Long,
+        id: Long,
+        revealedIds: List<Long>,
+    ): Int
 
     /** Tag search, newest first: the same order as every grid. */
     @Query(
-        "SELECT m.*, (f.mediaId IS NOT NULL) AS isFavorite $FROM_WITH_FAVORITES " +
-            "WHERE $VISIBLE AND $HAS_ALL_TAGS ORDER BY m.sortKey DESC, m.id DESC",
+        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $HAS_ALL_TAGS $NEWEST_FIRST",
     )
-    fun pagedTagged(tagIds: List<Long>, tagCount: Int): PagingSource<Int, MediaWithFavorite>
+    fun pagedTagged(
+        tagIds: List<Long>,
+        tagCount: Int,
+        revealedIds: List<Long>,
+    ): PagingSource<Int, MediaWithFavorite>
 
     /** Number of matches ordered before (sortKey, id) — the item's index in [pagedTagged]. */
-    @Query(
-        "SELECT COUNT(*) FROM media m WHERE $VISIBLE AND $HAS_ALL_TAGS " +
-            "AND (m.sortKey > :sortKey OR (m.sortKey = :sortKey AND m.id > :id))",
-    )
-    suspend fun countBeforeTagged(tagIds: List<Long>, tagCount: Int, sortKey: Long, id: Long): Int
+    @Query("SELECT COUNT(*) FROM media m WHERE $VISIBLE AND $HAS_ALL_TAGS AND $BEFORE")
+    suspend fun countBeforeTagged(
+        tagIds: List<Long>,
+        tagCount: Int,
+        sortKey: Long,
+        id: Long,
+        revealedIds: List<Long>,
+    ): Int
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $VISIBLE " +
             "AND $HAS_ALL_TAGS)",
     )
-    suspend fun matchesTags(mediaId: Long, tagIds: List<Long>, tagCount: Int): Boolean
+    suspend fun matchesTags(
+        mediaId: Long,
+        tagIds: List<Long>,
+        tagCount: Int,
+        revealedIds: List<Long>,
+    ): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $VISIBLE)")
+    suspend fun isVisible(mediaId: Long, revealedIds: List<Long>): Boolean
+
+    /** Veil Keys' Browse private (spec §3.5): inclusive, newest first. */
+    @Query(
+        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $SHOWN AND $PRIVATE_MATCH $NEWEST_FIRST",
+    )
+    fun pagedPrivate(tagId: Long?): PagingSource<Int, MediaWithFavorite>
+
+    /** The item's index in [pagedPrivate]. */
+    @Query("SELECT COUNT(*) FROM media m WHERE $SHOWN AND $PRIVATE_MATCH AND $BEFORE")
+    suspend fun countBeforePrivate(tagId: Long?, sortKey: Long, id: Long): Int
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $SHOWN " +
+            "AND $PRIVATE_MATCH)",
+    )
+    suspend fun matchesPrivate(mediaId: Long, tagId: Long?): Boolean
 
     @Query("SELECT * FROM media WHERE id = :id")
     suspend fun get(id: Long): MediaEntity?
@@ -64,20 +111,20 @@ interface MediaDao {
     suspend fun isFavorite(mediaId: Long): Boolean
 
     // SQLite returns the bare columns (bucketName, uri) from the row holding MAX(sortKey):
-    // the cover is the newest photo.
+    // the cover is the newest visible photo.
     @Query(
         "SELECT m.bucketId AS bucketId, m.bucketName AS bucketName, m.uri AS coverUri, " +
             "COUNT(*) AS count, MAX(m.sortKey) AS latest FROM media m WHERE $VISIBLE " +
             "GROUP BY m.bucketId ORDER BY latest DESC",
     )
-    fun folders(): Flow<List<FolderRow>>
+    fun folders(revealedIds: List<Long>): Flow<List<FolderRow>>
 
     @Query(
         "SELECT COUNT(*) AS count, m.uri AS coverUri, MAX(m.sortKey) AS latest " +
             "$FROM_WITH_FAVORITES " +
             "WHERE $VISIBLE AND (:favoritesOnly = 0 OR f.mediaId IS NOT NULL)",
     )
-    fun collection(favoritesOnly: Boolean): Flow<CollectionRow>
+    fun collection(favoritesOnly: Boolean, revealedIds: List<Long>): Flow<CollectionRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addFavorite(favorite: FavoriteEntity)
@@ -111,11 +158,8 @@ interface MediaDao {
         }
     }
 
-    @Query(
-        "SELECT m.uri FROM media m WHERE m.id IN (:ids) AND $VISIBLE " +
-            "ORDER BY m.sortKey DESC, m.id DESC",
-    )
-    suspend fun visibleUris(ids: List<Long>): List<String>
+    @Query("SELECT m.uri FROM media m WHERE m.id IN (:ids) AND $VISIBLE $NEWEST_FIRST")
+    suspend fun visibleUris(ids: List<Long>, revealedIds: List<Long>): List<String>
 
     // --- Sync. Upsert (INSERT … ON CONFLICT UPDATE), never REPLACE:
     // REPLACE deletes first and would cascade favorites.
@@ -123,29 +167,185 @@ interface MediaDao {
     @Upsert
     suspend fun upsert(rows: List<MediaEntity>)
 
-    @Query("SELECT id, volumeName, fingerprint FROM media WHERE id IN (:ids)")
+    @Query("SELECT id, volumeName, fingerprint, isAvailable FROM media WHERE id IN (:ids)")
     suspend fun identities(ids: List<Long>): List<MediaIdentity>
 
     /**
-     * Writes MediaStore rows. A row whose ID is indexed for another volume, or (with [verify])
-     * with another fingerprint, is another picture reusing the ID: the old row is deleted first,
-     * so its favorite, trash-log entry and tags cascade instead of moving to the new picture.
+     * Writes MediaStore rows. Private tags only ever move towards more hiding:
+     *
+     * - A row whose ID is indexed for another volume, or (with [verify]) with another fingerprint,
+     *   may be another picture reusing the ID: the old row is dropped first, so its favorite,
+     *   trash-log entry and regular tags cascade instead of moving. Its **private** tags stay on
+     *   the ID (an edit and a reuse look alike; hiding a picture is the safe mistake), and are
+     *   carried and pushed to its twins like any dropped row's ([dropKeepingPrivateTags]).
+     * - With [trustAvailable] (the cursor has the current version but a partial grant hid some
+     *   rows from its check) only rows indexed as unavailable compare fingerprints: available
+     *   ones were checked, and an edit by another app keeps their app data.
+     * - Carrying: dropped rows' **private** tags are always carried; with [verify] (a volume whose
+     *   cursor doesn't vouch for the MediaStore version) their regular tags too.
+     * - Inheriting private tags, in every store: a new or reused ID, or a known one whose
+     *   fingerprint changed (a file indexed before it was complete), inherits the private tags
+     *   carried for its fingerprint and those of an unavailable row with its fingerprint (a
+     *   photo moved outside a partial grant), on any volume. An identical copy is hidden too:
+     *   the safe mistake.
+     * - With [verify] a new or reused ID also inherits the regular tags carried on its volume and
+     *   every tag of another indexed row with its fingerprint on its volume (the old row of a
+     *   picture whose ID changed, still indexed while the scan runs).
+     *
      * [rows] stay within one sync batch (≤ 500), far below SQLite's parameter limit.
      */
     @Transaction
-    suspend fun store(rows: List<MediaEntity>, verify: Boolean) {
+    suspend fun store(rows: List<MediaEntity>, verify: Boolean, trustAvailable: Boolean = false) {
         if (rows.isEmpty()) return
         val known = identities(rows.map { it.id }).associateBy { it.id }
         val reused = rows.filter { row ->
             val old = known[row.id] ?: return@filter false
-            old.volumeName != row.volumeName || (verify && old.fingerprint != row.fingerprint)
+            val compare = verify && !(trustAvailable && old.isAvailable)
+            old.volumeName != row.volumeName || (compare && old.fingerprint != row.fingerprint)
+        }.map { it.id }
+        val keptPrivate = if (reused.isEmpty()) emptyList() else privateTagsOf(reused)
+        if (reused.isNotEmpty()) {
+            sharePrivateTagsWithTwins(reused)
+            if (verify) carryTags(reused) else carryPrivateTags(reused)
+            delete(reused)
         }
-        if (reused.isNotEmpty()) delete(reused.map { it.id })
         upsert(rows)
+        if (keptPrivate.isNotEmpty()) insertMediaTags(keptPrivate)
+        val fresh = rows.filter { it.id !in known }.map { it.id } + reused
+        val reusedIds = reused.toHashSet()
+        val refingerprinted = rows.filter { row ->
+            val old = known[row.id]
+            old != null && row.id !in reusedIds && old.fingerprint != row.fingerprint
+        }.map { it.id }
+        val hidable = fresh + refingerprinted
+        if (hidable.isNotEmpty()) {
+            if (hasCarriedPrivateTags()) inheritCarriedPrivateTags(hidable)
+            inheritPrivateTagsOfUnavailableTwins(hidable)
+        }
+        if (verify && fresh.isNotEmpty()) {
+            inheritCarriedRegularTags(fresh)
+            inheritTwinTags(fresh)
+        }
     }
+
+    @Query(
+        "SELECT mt.mediaId, mt.tagId FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId IN (:ids) AND t.isPrivate = 1",
+    )
+    suspend fun privateTagsOf(ids: List<Long>): List<MediaTagEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMediaTags(rows: List<MediaTagEntity>)
+
+    // Zero-byte rows (pending or broken files) share one fingerprint: they never carry or inherit.
+    @Query(
+        "INSERT OR IGNORE INTO carried_tags (volumeName, fingerprint, tagId) " +
+            "SELECT m.volumeName, m.fingerprint, mt.tagId FROM media m " +
+            "JOIN media_tags mt ON mt.mediaId = m.id WHERE m.id IN (:ids) AND m.size > 0",
+    )
+    suspend fun carryTags(ids: List<Long>)
+
+    @Query(
+        "INSERT OR IGNORE INTO carried_tags (volumeName, fingerprint, tagId) " +
+            "SELECT m.volumeName, m.fingerprint, mt.tagId FROM media m " +
+            "JOIN media_tags mt ON mt.mediaId = m.id JOIN tags t ON t.id = mt.tagId " +
+            "WHERE m.id IN (:ids) AND m.size > 0 AND t.isPrivate = 1",
+    )
+    suspend fun carryPrivateTags(ids: List<Long>)
+
+    /** Private tags match by fingerprint alone, on any volume. */
+    @Query(
+        "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, c.tagId " +
+            "FROM media n JOIN carried_tags c ON c.fingerprint = n.fingerprint " +
+            "JOIN tags t ON t.id = c.tagId " +
+            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 1",
+    )
+    suspend fun inheritCarriedPrivateTags(ids: List<Long>)
+
+    @Query(
+        "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, c.tagId " +
+            "FROM media n JOIN carried_tags c ON c.volumeName = n.volumeName " +
+            "AND c.fingerprint = n.fingerprint JOIN tags t ON t.id = c.tagId " +
+            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 0",
+    )
+    suspend fun inheritCarriedRegularTags(ids: List<Long>)
+
+    @Query(
+        "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, mt.tagId " +
+            "FROM media n JOIN media d ON d.volumeName = n.volumeName " +
+            "AND d.fingerprint = n.fingerprint AND d.id != n.id " +
+            "JOIN media_tags mt ON mt.mediaId = d.id WHERE n.id IN (:ids) AND n.size > 0",
+    )
+    suspend fun inheritTwinTags(ids: List<Long>)
+
+    /**
+     * Gives [ids]' private tags to every other indexed row with the same fingerprint, on any
+     * volume, before they're dropped: a copy indexed in an earlier pass (a move split across
+     * syncs) is no longer new and would never inherit.
+     */
+    @Query(
+        "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, mt.tagId " +
+            "FROM media d JOIN media n ON n.fingerprint = d.fingerprint AND n.id != d.id " +
+            "JOIN media_tags mt ON mt.mediaId = d.id JOIN tags t ON t.id = mt.tagId " +
+            "WHERE d.id IN (:ids) AND d.size > 0 AND t.isPrivate = 1",
+    )
+    suspend fun sharePrivateTagsWithTwins(ids: List<Long>)
+
+    // CROSS JOIN fixes the order: from the (few) private assignments of unavailable rows, never a
+    // media scan per new ID.
+    @Query(
+        "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, mt.tagId " +
+            "FROM tags t CROSS JOIN media_tags mt CROSS JOIN media d CROSS JOIN media n " +
+            "WHERE t.isPrivate = 1 AND mt.tagId = t.id AND d.id = mt.mediaId " +
+            "AND d.isAvailable = 0 AND d.size > 0 AND n.fingerprint = d.fingerprint " +
+            "AND n.id != d.id AND n.id IN (:ids) AND n.size > 0",
+    )
+    suspend fun inheritPrivateTagsOfUnavailableTwins(ids: List<Long>)
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM carried_tags c JOIN tags t ON t.id = c.tagId " +
+            "WHERE t.isPrivate = 1)",
+    )
+    suspend fun hasCarriedPrivateTags(): Boolean
+
+    /** Deletes rows a verifying sync no longer finds, keeping all their tags for a later match. */
+    @Transaction
+    suspend fun dropKeepingTags(ids: List<Long>) {
+        sharePrivateTagsWithTwins(ids)
+        carryTags(ids)
+        delete(ids)
+    }
+
+    /**
+     * Deletes rows that are gone, keeping their private tags: carried for a later match and
+     * pushed to the indexed rows with their fingerprint.
+     */
+    @Transaction
+    suspend fun dropKeepingPrivateTags(ids: List<Long>) {
+        sharePrivateTagsWithTwins(ids)
+        carryPrivateTags(ids)
+        delete(ids)
+    }
+
+    /**
+     * Forgets the regular tags carried on [volume], once a full-access verifying sync matched
+     * every present row. Carried **private** tags are never forgotten here: a picture MediaStore
+     * re-indexes late must still come back private. They go only with their tag (cascade).
+     */
+    @Query(
+        "DELETE FROM carried_tags WHERE volumeName = :volume " +
+            "AND tagId IN (SELECT id FROM tags WHERE isPrivate = 0)",
+    )
+    suspend fun forgetCarriedRegularTags(volume: String)
+
+    @Query("SELECT * FROM carried_tags ORDER BY tagId")
+    suspend fun carriedTags(): List<CarriedTagEntity>
 
     @Query("SELECT id FROM media WHERE volumeName = :volume")
     suspend fun idsIn(volume: String): List<Long>
+
+    @Query("SELECT id FROM media WHERE volumeName = :volume AND isAvailable = 0")
+    suspend fun unavailableIdsIn(volume: String): List<Long>
 
     @Query("SELECT id, volumeName FROM media WHERE id IN (:ids)")
     suspend fun volumesOf(ids: List<Long>): List<MediaVolume>

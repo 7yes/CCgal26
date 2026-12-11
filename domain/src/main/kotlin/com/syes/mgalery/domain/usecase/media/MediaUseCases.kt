@@ -6,21 +6,49 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.repository.MediaRepository
+import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 
-class ObservePagedMedia @Inject constructor(private val repository: MediaRepository) {
+/**
+ * Album filters follow the strict rule with the effective revealed set; a lock or unlock hands the
+ * screen a new PagingData. [MediaFilter.Private] is Veil Keys' inclusive browse.
+ */
+class ObservePagedMedia @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
     operator fun invoke(filter: MediaFilter, startAt: Int = 0): Flow<PagingData<MediaItem>> =
-        repository.pagedMedia(filter, startAt)
+        if (filter is MediaFilter.Private) {
+            repository.pagedMedia(filter, startAt = startAt)
+        } else {
+            revealedTags().flatMapLatest { repository.pagedMedia(filter, it, startAt) }
+        }
 }
 
-class ObserveAlbums @Inject constructor(private val repository: MediaRepository) {
-    operator fun invoke(): Flow<Albums> = repository.albums()
+class ObservePrivateMedia @Inject constructor(private val repository: MediaRepository) {
+    /** Every picture with a private tag ([tagId] null) or with [tagId] (spec §3.5). */
+    operator fun invoke(tagId: Long?): Flow<PagingData<MediaItem>> =
+        repository.pagedMedia(MediaFilter.Private(tagId))
 }
 
-class GetMediaPosition @Inject constructor(private val repository: MediaRepository) {
+class ObserveAlbums @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    operator fun invoke(): Flow<Albums> = revealedTags().flatMapLatest { repository.albums(it) }
+}
+
+class GetMediaPosition @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
     suspend operator fun invoke(filter: MediaFilter, mediaId: Long): Int? =
-        repository.positionOf(filter, mediaId)
+        repository.positionOf(filter, mediaId, revealedTags.current())
 }
 
 class GetMediaDetails @Inject constructor(private val repository: MediaRepository) {
@@ -34,9 +62,16 @@ class ToggleFavorite @Inject constructor(private val repository: MediaRepository
     }
 }
 
-class GetMediaUris @Inject constructor(private val repository: MediaRepository) {
+class GetMediaUris @Inject constructor(
+    private val repository: MediaRepository,
+    private val revealedTags: ObserveRevealedTags,
+) {
     suspend operator fun invoke(mediaIds: Collection<Long>): List<String> =
-        if (mediaIds.isEmpty()) emptyList() else repository.urisOf(mediaIds.toList())
+        if (mediaIds.isEmpty()) {
+            emptyList()
+        } else {
+            repository.urisOf(mediaIds.toList(), revealedTags.current())
+        }
 }
 
 class SyncMedia @Inject constructor(private val repository: MediaRepository) {

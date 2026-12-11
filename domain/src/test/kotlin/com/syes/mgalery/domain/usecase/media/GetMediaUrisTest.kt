@@ -2,6 +2,7 @@ package com.syes.mgalery.domain.usecase.media
 
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.testing.revealedTags
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -16,7 +17,7 @@ class GetMediaUrisTest {
 
         assertEquals(
             listOf(mediaItem(1).uri, mediaItem(3).uri),
-            GetMediaUris(repository)(listOf(1L, 3L, 99L)),
+            GetMediaUris(repository, revealedTags())(listOf(1L, 3L, 99L)),
         )
     }
 }
