@@ -68,6 +68,7 @@ fun KeysNavigation() {
                         val guard = rememberNavigationGuard(backStack, key)
                         ViewerRoute(
                             filter = key.album.toFilter(),
+                            covered = backStack.lastOrNull() != key,
                             mediaId = key.mediaId,
                             onBack = { backStack.popThrough(key) },
                             onOpenDetails = { mediaId ->

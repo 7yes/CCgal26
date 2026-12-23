@@ -125,6 +125,7 @@ fun VeilNavigation(onboardingDone: Boolean, messages: Flow<AppMessage>) {
                             val guard = rememberNavigationGuard(backStack, key)
                             ViewerRoute(
                                 filter = key.album.toFilter(),
+                                covered = backStack.lastOrNull() != key,
                                 mediaId = key.mediaId,
                                 type = key.type.toFilter(),
                                 onBack = { backStack.popThrough(key) },

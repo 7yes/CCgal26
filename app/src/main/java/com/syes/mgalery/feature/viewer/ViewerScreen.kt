@@ -78,10 +78,16 @@ import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
 import com.syes.mgalery.feature.viewer.ViewerContract.State
+import com.syes.mgalery.feature.viewer.video.VideoControls
+import com.syes.mgalery.feature.viewer.video.VideoPage
+import com.syes.mgalery.feature.viewer.video.VideoSeekRowHeight
+import com.syes.mgalery.feature.viewer.video.rememberVideoPlayerHost
+import com.syes.mgalery.feature.viewer.video.rememberVideoSession
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 
 private val ScrimColor = Color.Black.copy(alpha = 0.45f)
@@ -98,6 +104,7 @@ fun ViewerRoute(
     onOpenTags: (Long) -> Unit,
     onCurrentMediaChanged: (Long?) -> Unit,
     type: MediaTypeFilter = MediaTypeFilter.All,
+    covered: Boolean = false,
     viewModel: ViewerViewModel = hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> {
         it.create(filter, mediaId, type)
     },
@@ -134,11 +141,14 @@ fun ViewerRoute(
         onBack = onBack,
         onCurrentMediaChanged = onCurrentMediaChanged,
         snackbarHostState = snackbarHostState,
+        covered = covered,
     )
 }
 
 /**
  * Black full-screen pager; pinch / double-tap zoom come from Telephoto. A tap toggles the chrome.
+ * Video pages show a poster and play through one player owned at this level (see [VideoPage]).
+ * [covered] is true while a sheet is open over the viewer (it stays composed and resumed beneath).
  * Pictures deleted elsewhere (or moved to the bin here) drop out when Room invalidates the page.
  */
 @Composable
@@ -150,17 +160,32 @@ fun ViewerScreen(
     modifier: Modifier = Modifier,
     onCurrentMediaChanged: (Long?) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    covered: Boolean = false,
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
         val hidePrivate = LocalHidePrivate.current
         val initialPage = state.initialPage
+        // Saved above the list block so mute and resume position survive the list emptying.
+        val videoSession = rememberVideoSession()
         var currentMedia: MediaItem? = null
+        var seekRowShowing = false
         if (initialPage != null && photos.itemCount > 0) {
             val pagerState = rememberPagerState(
                 initialPage = initialPage.coerceAtMost(photos.itemCount - 1),
             ) {
                 photos.itemCount
             }
+            // One player for the whole pager, only for the settled page and only if it is a video.
+            val settledItem = photos.peekOrNull(pagerState.settledPage)
+            val settledLocked = settledItem?.hasPrivateTags == true && hidePrivate
+            val settledVideo = settledItem?.takeIf { it.type == MediaType.Video && !settledLocked }
+            val videoHost = rememberVideoPlayerHost(
+                session = videoSession,
+                settledVideoId = settledVideo?.id,
+                settledVideoUri = settledVideo?.uri,
+                locked = settledLocked,
+                covered = covered,
+            )
             HorizontalPager(
                 state = pagerState,
                 key = photos.itemKey { it.id },
@@ -168,7 +193,21 @@ fun ViewerScreen(
             ) { page ->
                 // Never draw a private photo while Veil is locked (pages loaded before the lock).
                 val media = photos[page]?.takeUnless { it.hasPrivateTags && hidePrivate }
-                if (media != null) {
+                if (media != null && media.type == MediaType.Video) {
+                    val isSettled = page == pagerState.settledPage
+                    VideoPage(
+                        media = media,
+                        player = if (isSettled) videoHost.playerFor(media.id) else null,
+                        onClick = { onIntent(Intent.ToggleChrome) },
+                        modifier = if (isSettled) {
+                            Modifier.sharedMediaElement(
+                                media.id,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                } else if (media != null) {
                     val context = LocalPlatformContext.current
                     // The grid thumbnail shows right away while the full image loads, so the
                     // shared-element morph never starts from an empty box.
@@ -196,6 +235,16 @@ fun ViewerScreen(
             }
             currentMedia = photos.peekOrNull(pagerState.currentPage)
                 ?.takeUnless { it.hasPrivateTags && hidePrivate }
+            // Controls only for the settled video, and not while swiping away from it.
+            if (settledVideo != null && pagerState.currentPage == pagerState.settledPage) {
+                seekRowShowing = state.chromeVisible && !videoHost.hasError
+                VideoControls(
+                    mediaId = settledVideo.id,
+                    host = videoHost,
+                    chromeVisible = state.chromeVisible,
+                    bottomInset = BottomBarHeight,
+                )
+            }
         }
         // The picture on screen (null while loading): a sheet opened for another one is stale.
         val currentMediaId = currentMedia?.id
@@ -212,7 +261,13 @@ fun ViewerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                .padding(bottom = BottomBarHeight),
+                .padding(
+                    bottom = if (seekRowShowing) {
+                        BottomBarHeight + VideoSeekRowHeight
+                    } else {
+                        BottomBarHeight
+                    },
+                ),
         )
     }
 }
