@@ -7,7 +7,9 @@ import com.syes.mgalery.domain.usecase.media.ObserveMediaChanges
 import com.syes.mgalery.domain.usecase.media.SyncMedia
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.conflate
@@ -29,7 +31,9 @@ class MediaSyncObserver @Inject constructor(
     @ApplicationScope private val scope: CoroutineScope,
 ) : DefaultLifecycleObserver {
 
+    private val lock = Any()
     private var changesJob: Job? = null
+    private val flight = SingleFlight()
 
     override fun onStart(owner: LifecycleOwner) = start()
 
@@ -37,19 +41,52 @@ class MediaSyncObserver @Inject constructor(
 
     @OptIn(FlowPreview::class)
     fun start() {
-        changesJob?.cancel()
-        changesJob = scope.launch {
-            merge(flowOf(Unit), observeMediaChanges().debounce(CHANGE_DEBOUNCE_MS))
-                .conflate()
-                // Each sync is its own app-scoped job: cancelling this collector doesn't cancel it.
-                // syncMedia never throws: failures keep the last good index.
-                .collect { scope.launch { syncMedia() }.join() }
+        synchronized(lock) {
+            changesJob?.cancel()
+            changesJob = scope.launch {
+                merge(flowOf(Unit), observeMediaChanges().debounce(CHANGE_DEBOUNCE_MS))
+                    .conflate()
+                    .collect { requestSync() }
+            }
         }
     }
 
     fun stop() {
-        changesJob?.cancel()
-        changesJob = null
+        synchronized(lock) {
+            changesJob?.cancel()
+            changesJob = null
+        }
+    }
+
+    /**
+     * One app-scoped sync at a time, independent of the collector: a request that arrives while one
+     * runs (a quick return, a MediaStore change) schedules a single follow-up instead of a parallel
+     * sync, because the running one may have started before the change.
+     */
+    private fun requestSync() {
+        if (!flight.request()) return
+        // ATOMIC: the body always starts, so the flight can't stay claimed by a coroutine that was
+        // cancelled before it ran.
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            var released = false
+            try {
+                do {
+                    runSync()
+                } while (flight.finished().also { if (!it) released = true })
+            } finally {
+                if (!released) flight.abort()
+            }
+        }
+    }
+
+    private suspend fun runSync() {
+        try {
+            syncMedia()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The repository logs failures and keeps the last good index; never crash the app scope.
+        }
     }
 
     private companion object {

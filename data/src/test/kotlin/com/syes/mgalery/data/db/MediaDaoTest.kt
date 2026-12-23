@@ -162,7 +162,7 @@ class MediaDaoTest {
     }
 
     @Test
-    fun `visibleUris skips trashed and unavailable pictures, newest first`() = runTest {
+    fun `visibleShareRows skips trashed and unavailable items, newest first`() = runTest {
         dao.upsert(
             listOf(
                 mediaEntity(1, sortKey = 100),
@@ -174,7 +174,22 @@ class MediaDaoTest {
 
         assertEquals(
             listOf(mediaEntity(2).uri, mediaEntity(1).uri),
-            dao.visibleUris(listOf(1, 2, 3, 4), emptyList()),
+            dao.visibleShareRows(listOf(1, 2, 3, 4), emptyList()).map { it.uri },
+        )
+    }
+
+    @Test
+    fun `visibleShareRows carries each row's mime type`() = runTest {
+        dao.upsert(
+            listOf(
+                mediaEntity(1, sortKey = 100),
+                mediaEntity(2, sortKey = 200, mimeType = "video/mp4"),
+            ),
+        )
+
+        assertEquals(
+            listOf("video/mp4", "image/jpeg"),
+            dao.visibleShareRows(listOf(1, 2), emptyList()).map { it.mimeType },
         )
     }
 

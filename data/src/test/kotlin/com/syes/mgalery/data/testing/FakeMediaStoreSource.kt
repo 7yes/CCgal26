@@ -16,6 +16,13 @@ class FakeMediaStoreSource : MediaStoreSource {
     var failScanIds = false
     val scans = mutableListOf<Pair<String, Long?>>()
     val scannedIds = mutableListOf<Collection<Long>>()
+
+    /** Rows per [scan] batch (the real source delivers 500). */
+    var batchSize = 2
+
+    /** How many batches every [scan] delivered, in total. */
+    var scanBatches = 0
+        private set
     private val rows = linkedMapOf<Long, MediaRow>()
 
     fun add(vararg added: MediaRow) = added.forEach { rows[it.id] = it }
@@ -38,8 +45,11 @@ class FakeMediaStoreSource : MediaStoreSource {
         visible(volume)
             .filter { it.id !in skippedInScan }
             .filter { sinceGeneration == null || it.generation > sinceGeneration }
-            .chunked(2)
-            .forEach { onBatch(it) }
+            .chunked(batchSize)
+            .forEach {
+                scanBatches++
+                onBatch(it)
+            }
     }
 
     override fun generation(volume: String): Long =
@@ -52,7 +62,7 @@ class FakeMediaStoreSource : MediaStoreSource {
     ) {
         check(!failScanIds) { "scanIds failed" }
         scannedIds += ids
-        val wanted = visible(volume).filter { it.id in ids }
+        val wanted = ids.toHashSet().let { set -> visible(volume).filter { it.id in set } }
         if (wanted.isNotEmpty()) onBatch(wanted)
     }
 

@@ -1,6 +1,7 @@
 package com.syes.mgalery.feature.viewer.video
 
 import android.content.Context
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +101,12 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
     private var currentUri: String? = null
     private var appContext: Context? = null
 
+    /**
+     * The play intent captured when the activity paused (null otherwise): pausing clears the
+     * player's own flag, and the stop that may follow must still save "was playing".
+     */
+    private var pausedWhilePlaying: Boolean? = null
+
     init {
         session.sync = ::snapshotSession
     }
@@ -132,7 +139,26 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         override fun onPlayerError(error: PlaybackException) = dispatch(PlayerEvent.Failed)
     }
 
+    /** The activity paused (chooser, consent dialog): stop playing but remember the intent. */
+    internal fun pauseForActivityPause() {
+        val current = exo ?: return
+        if (pausedWhilePlaying == null) {
+            pausedWhilePlaying = wantsToPlay(
+                current.playWhenReady,
+                ended = current.playbackState == Player.STATE_ENDED,
+            )
+        }
+        current.pause()
+    }
+
+    /** The activity came back without stopping: from here the player's own state is the truth. */
+    internal fun onActivityResumed() {
+        pausedWhilePlaying = null
+        snapshotSession()
+    }
+
     fun play() {
+        pausedWhilePlaying = null
         exo?.let {
             // Replay from the start once the video has ended.
             if (it.playbackState == Player.STATE_ENDED) it.seekTo(0)
@@ -170,6 +196,7 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
     internal fun acquire(context: Context, mediaId: Long, uri: String, covered: Boolean) {
         if (exo != null && currentId == mediaId) return
         release()
+        pausedWhilePlaying = null
         val sameMedia = session.switchTo(mediaId)
         val resume = session.positionMs
         val autoPlay = shouldAutoPlay(sameMedia, session.wasPlaying, covered)
@@ -204,10 +231,8 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
     internal fun release() {
         val current = exo ?: return
         refreshProgress()
-        session.wasPlaying = wantsToPlay(
-            current.playWhenReady,
-            ended = current.playbackState == Player.STATE_ENDED,
-        )
+        session.wasPlaying = currentPlayIntent(current)
+        pausedWhilePlaying = null
         // Stop exposing the player before it is released, so no page draws a dead one.
         exo = null
         player = null
@@ -222,11 +247,16 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         val current = exo ?: return
         val duration = current.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         session.positionMs = resumePositionMs(current.currentPosition, duration)
-        session.wasPlaying = wantsToPlay(
+        session.wasPlaying = currentPlayIntent(current)
+    }
+
+    private fun currentPlayIntent(current: ExoPlayer): Boolean = playIntentAfterRelease(
+        pausedWhilePlaying,
+        wantsToPlay(
             current.playWhenReady,
             ended = current.playbackState == Player.STATE_ENDED,
-        )
-    }
+        ),
+    )
 
     internal fun refreshProgress() {
         val current = exo ?: return
@@ -283,9 +313,22 @@ internal fun rememberVideoPlayerHost(
     )
 
     // Release synchronously on stop (state captured first), without waiting for a recomposition.
-    DisposableEffect(lifecycle, host) {
+    // A pause that isn't a rotation (Share chooser, delete-consent dialog) only stops playback.
+    val activity = LocalActivity.current
+    DisposableEffect(lifecycle, host, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) host.release()
+            when (event) {
+                Lifecycle.Event.ON_PAUSE ->
+                    if (shouldPauseOnActivityPause(activity?.isChangingConfigurations == true)) {
+                        host.pauseForActivityPause()
+                    }
+
+                Lifecycle.Event.ON_RESUME -> host.onActivityResumed()
+
+                Lifecycle.Event.ON_STOP -> host.release()
+
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }

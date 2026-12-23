@@ -305,10 +305,11 @@ private fun PrivateBadge(modifier: Modifier = Modifier) {
 /** A play glyph and the duration (just the glyph without one) on a scrim that reads on any photo. */
 @Composable
 private fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
-    val description = if (durationMs == null) {
+    val label = durationLabel(durationMs)
+    val description = if (label == null) {
         stringResource(R.string.video_badge)
     } else {
-        stringResource(R.string.video_badge_duration, formatDuration(durationMs))
+        stringResource(R.string.video_badge_duration, label)
     }
     Row(
         modifier = modifier
@@ -323,9 +324,9 @@ private fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
             tint = Color.White,
             modifier = Modifier.size(16.dp),
         )
-        if (durationMs != null) {
+        if (label != null) {
             Text(
-                text = formatDuration(durationMs),
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 modifier = Modifier.padding(start = 2.dp, end = 4.dp),

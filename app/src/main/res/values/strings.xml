@@ -3,9 +3,9 @@
     <string name="keys_app_name">Veil Keys</string>
     <string name="keys_tab_browse">Browse private</string>
     <string name="keys_tab_show">Show in Veil</string>
-    <string name="keys_reveal_hint">Veil shows a private photo after you unlock it, and only if every private tag on it is turned on here.</string>
+    <string name="keys_reveal_hint">Veil shows a private item after you unlock it, and only if every private tag on it is turned on here.</string>
     <string name="keys_browse_all">All private</string>
-    <string name="keys_browse_empty">No private photos here</string>
+    <string name="keys_browse_empty">No private items here</string>
     <string name="keys_tab_manage">Private tags</string>
     <string name="private_tags_new">New private tag</string>
     <string name="private_tags_create">Create</string>
@@ -13,11 +13,11 @@
     <string name="keys_locked_body">Unlock to choose which private tags Veil can show.</string>
     <string name="keys_unlock">Unlock</string>
     <string name="keys_unlock_title">Open Veil Keys</string>
-    <string name="no_screen_lock_body">Private photos stay hidden until this phone has a PIN, pattern or password.</string>
+    <string name="no_screen_lock_body">Private photos and videos stay hidden until this phone has a PIN, pattern or password.</string>
     <string name="action_open_security_settings">Open security settings</string>
     <plurals name="private_tags_delete_body">
-        <item quantity="one">It\'s on %d photo. Photos with only this private tag will become visible in Veil.</item>
-        <item quantity="other">It\'s on %d photos. Photos with only this private tag will become visible in Veil.</item>
+        <item quantity="one">It\'s on %d item. Items with only this private tag will become visible in Veil.</item>
+        <item quantity="other">It\'s on %d items. Items with only this private tag will become visible in Veil.</item>
     </plurals>
 
     <!-- Common -->
@@ -38,19 +38,19 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
-    <string name="share_no_app">No app can share these photos.</string>
+    <string name="share_no_app">No app can share these items.</string>
     <plurals name="share_too_many">
-        <item quantity="one">You can share up to %d photo at once</item>
-        <item quantity="other">You can share up to %d photos at once</item>
+        <item quantity="one">You can share up to %d item at once</item>
+        <item quantity="other">You can share up to %d items at once</item>
     </plurals>
 
     <!-- Onboarding -->
-    <string name="onboarding_photos_title">Your photos, kept private</string>
+    <string name="onboarding_photos_title">Your photos and videos, kept private</string>
     <string name="onboarding_photos_body">Veil shows the photos and videos already on this phone. Nothing is uploaded or copied.</string>
     <string name="onboarding_photos_denied">Veil needs access to your photos and videos to show your gallery.</string>
     <string name="onboarding_photos_allow">Allow access</string>
     <string name="onboarding_media_title">Delete without interruptions</string>
-    <string name="onboarding_media_body">Allow media management so Veil can move pictures to the Recycle bin and empty it without asking every time.</string>
+    <string name="onboarding_media_body">Allow media management so Veil can move photos and videos to the Recycle bin and empty it without asking every time.</string>
     <string name="onboarding_media_allow">Allow</string>
     <string name="onboarding_media_skip">Not now</string>
 
@@ -67,7 +67,7 @@
     <!-- Grid -->
     <string name="timeline_today">Today</string>
     <string name="timeline_yesterday">Yesterday</string>
-    <string name="grid_empty">No photos here yet</string>
+    <string name="grid_empty">No photos or videos here yet</string>
     <string name="grid_empty_photos">No photos here</string>
     <string name="grid_empty_videos">No videos here</string>
     <string name="grid_filter_all">All</string>
@@ -101,7 +101,7 @@
     <!-- Details -->
     <string name="details_title">Details</string>
     <string name="details_not_available">Not available</string>
-    <string name="details_unavailable">Details are not available for this picture.</string>
+    <string name="details_unavailable">Details are not available for this item.</string>
     <string name="details_date">Date</string>
     <string name="details_path">Path</string>
     <string name="details_size">Size</string>
@@ -111,6 +111,10 @@
     <string name="details_aperture">Aperture</string>
     <string name="details_exposure">Exposure</string>
     <string name="details_focal_length">Focal length</string>
+    <string name="details_duration">Duration</string>
+    <string name="details_codec">Format</string>
+    <string name="details_frame_rate">Frame rate</string>
+    <string name="details_bitrate">Bitrate</string>
     <string name="details_location">Location</string>
     <string name="details_open_in_maps">Open in Maps</string>
     <string name="details_no_maps_app">No app can show this location.</string>
@@ -119,16 +123,16 @@
 
     <!-- Trash -->
     <plurals name="trash_moved">
-        <item quantity="one">%d photo moved to the Recycle bin</item>
-        <item quantity="other">%d photos moved to the Recycle bin</item>
+        <item quantity="one">%d item moved to the Recycle bin</item>
+        <item quantity="other">%d items moved to the Recycle bin</item>
     </plurals>
     <plurals name="trash_restored">
-        <item quantity="one">%d photo restored</item>
-        <item quantity="other">%d photos restored</item>
+        <item quantity="one">%d item restored</item>
+        <item quantity="other">%d items restored</item>
     </plurals>
     <plurals name="trash_deleted">
-        <item quantity="one">%d photo deleted forever</item>
-        <item quantity="other">%d photos deleted forever</item>
+        <item quantity="one">%d item deleted forever</item>
+        <item quantity="other">%d items deleted forever</item>
     </plurals>
     <string name="trash_cancelled">Cancelled</string>
 
@@ -141,8 +145,8 @@
     <string name="bin_delete_forever">Delete forever</string>
     <string name="bin_empty_bin">Empty bin</string>
     <plurals name="bin_confirm_delete_title">
-        <item quantity="one">Delete %d photo forever?</item>
-        <item quantity="other">Delete %d photos forever?</item>
+        <item quantity="one">Delete %d item forever?</item>
+        <item quantity="other">Delete %d items forever?</item>
     </plurals>
     <string name="bin_confirm_empty_title">Empty the Recycle bin?</string>
     <string name="bin_confirm_body">This can\'t be undone.</string>
@@ -153,8 +157,8 @@
     <string name="action_tags">Tags</string>
     <string name="viewer_tags">Edit tags</string>
     <plurals name="tag_picker_title">
-        <item quantity="one">Tag %d photo</item>
-        <item quantity="other">Tag %d photos</item>
+        <item quantity="one">Tag %d item</item>
+        <item quantity="other">Tag %d items</item>
     </plurals>
     <string name="tag_picker_field">Find or create a tag</string>
     <string name="tag_picker_create">Create “%1$s”</string>
@@ -167,7 +171,7 @@
     <string name="tag_name_duplicate">A tag with this name already exists</string>
     <string name="tags_title">Tags</string>
     <string name="tags_empty">No tags yet</string>
-    <string name="tags_empty_body">Tag photos from a selection or the viewer, then find them in Search.</string>
+    <string name="tags_empty_body">Tag photos and videos from a selection or the viewer, then find them in Search.</string>
     <string name="tags_rename_named">Rename %1$s</string>
     <string name="tags_delete_named">Delete %1$s</string>
     <string name="tags_rename_title">Rename tag</string>
@@ -175,8 +179,8 @@
     <string name="tags_save">Save</string>
     <string name="tags_delete_title">Delete “%1$s”?</string>
     <plurals name="tags_delete_body">
-        <item quantity="one">It will be removed from %d photo. The photo stays in your gallery.</item>
-        <item quantity="other">It will be removed from %d photos. The photos stay in your gallery.</item>
+        <item quantity="one">It will be removed from %d item. The item stays in your gallery.</item>
+        <item quantity="other">It will be removed from %d items. The items stay in your gallery.</item>
     </plurals>
 
     <!-- Search -->
@@ -184,22 +188,22 @@
     <string name="search_clear_filter">Clear filter</string>
     <string name="search_no_tags_match">No tags match “%1$s”</string>
     <string name="search_pick">Pick one or more tags</string>
-    <string name="search_pick_body">Photos with all the selected tags show up here, newest first.</string>
-    <string name="search_no_results">No photos have all these tags</string>
+    <string name="search_pick_body">Items with all the selected tags show up here, newest first.</string>
+    <string name="search_no_results">No items have all these tags</string>
 
     <!-- Private -->
     <string name="private_badge">Private</string>
     <string name="video_badge">Video</string>
     <string name="video_badge_duration">Video, %1$s</string>
-    <string name="lock_button_locked">Show private photos</string>
+    <string name="lock_button_locked">Show private items</string>
     <plurals name="lock_button_unlocked">
-        <item quantity="one">Hide private photos (%d tag shown)</item>
-        <item quantity="other">Hide private photos (%d tags shown)</item>
+        <item quantity="one">Hide private items (%d tag shown)</item>
+        <item quantity="other">Hide private items (%d tags shown)</item>
     </plurals>
-    <string name="unlock_veil_title">Show private photos</string>
+    <string name="unlock_veil_title">Show private items</string>
     <string name="no_screen_lock">Set a screen lock to use Private tags</string>
-    <string name="message_nothing_revealed">Unlocked. Turn on private tags in Veil Keys to show their photos here.</string>
-    <string name="message_hidden_by_tag">Hidden by “%1$s”. Turn it on in Veil Keys to see these photos.</string>
+    <string name="message_nothing_revealed">Unlocked. Turn on private tags in Veil Keys to show their items here.</string>
+    <string name="message_hidden_by_tag">Hidden by “%1$s”. Turn it on in Veil Keys to see these items.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

@@ -9,6 +9,7 @@ import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
@@ -61,7 +62,9 @@ class ViewerViewModel @AssistedInject constructor(
             is Intent.ToggleFavorite ->
                 viewModelScope.launch { toggleFavorite(listOf(intent.media.id)) }
 
-            is Intent.ShareClicked -> emit(Effect.Share(listOf(intent.media.uri)))
+            is Intent.ShareClicked -> emit(
+                Effect.Share(listOf(ShareItem(intent.media.uri, intent.media.mimeType))),
+            )
 
             is Intent.TagsClicked -> emit(Effect.OpenTags(intent.media.id))
 

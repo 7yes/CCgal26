@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -27,8 +28,10 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,12 +46,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.syes.mgalery.R
 
 private val ScrimColor = Color.Black.copy(alpha = 0.45f)
 private val CenterButtonSize = 72.dp
+private val SeekLabelMinWidth = 56.dp
 
 /** The seek row's height (above the action row); the snackbar lifts by this much while it shows. */
 val VideoSeekRowHeight = 48.dp
@@ -127,6 +132,9 @@ private fun SeekRow(
     val fraction = dragFraction ?: seekFraction(state.positionMs, state.durationMs)
     val shownPositionMs = dragFraction?.let { positionForFraction(it, state.durationMs) }
         ?: state.positionMs
+    val sliderState = remember(mediaId) { SliderState() }
+    // Not while dragging: the thumb owns the value until release.
+    if (dragFraction == null) sliderState.value = fraction
     val seekDescription = stringResource(R.string.video_seek)
     val muteLabel =
         stringResource(if (state.isMuted) R.string.video_unmute else R.string.video_mute)
@@ -145,10 +153,13 @@ private fun SeekRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(seekLabel(shownPositionMs), color = Color.White)
+            SeekText(seekLabel(shownPositionMs))
             Slider(
-                value = fraction,
-                onValueChange = { dragFraction = it },
+                state = sliderState,
+                onValueChange = {
+                    sliderState.value = it
+                    dragFraction = it
+                },
                 onValueChangeFinished = {
                     dragFraction?.let { host.seekTo(positionForFraction(it, state.durationMs)) }
                     dragFraction = null
@@ -163,7 +174,7 @@ private fun SeekRow(
                     .weight(1f)
                     .semantics { contentDescription = seekDescription },
             )
-            Text(seekLabel(state.durationMs), color = Color.White)
+            SeekText(seekLabel(state.durationMs))
             IconButton(onClick = host::toggleMute) {
                 Icon(
                     if (state.isMuted) {
@@ -177,6 +188,21 @@ private fun SeekRow(
             }
         }
     }
+}
+
+/**
+ * A seek label of fixed width: tabular digits, and room for the longest one ("0:00:00"), so the
+ * slider doesn't jitter as the digits change.
+ */
+@Composable
+private fun SeekText(text: String) {
+    Text(
+        text,
+        color = Color.White,
+        textAlign = TextAlign.End,
+        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        modifier = Modifier.widthIn(min = SeekLabelMinWidth),
+    )
 }
 
 @Composable

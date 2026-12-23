@@ -73,7 +73,7 @@ import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.paging.peekOrNull
 import com.syes.mgalery.core.privacy.LocalHidePrivate
-import com.syes.mgalery.core.share.rememberImageSharer
+import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.domain.model.MediaFilter
@@ -112,7 +112,7 @@ fun ViewerRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos = viewModel.photos.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
-    val share = rememberImageSharer(snackbarHostState)
+    val share = rememberMediaSharer(snackbarHostState)
     val showMessage = rememberTrashMessages(snackbarHostState) { mediaIds ->
         viewModel.onIntent(Intent.UndoTrash(mediaIds))
     }
@@ -123,7 +123,7 @@ fun ViewerRoute(
         when (effect) {
             is Effect.OpenDetails -> onOpenDetails(effect.mediaId)
             is Effect.OpenTags -> onOpenTags(effect.mediaId)
-            is Effect.Share -> share(effect.uris)
+            is Effect.Share -> share(effect.items)
             is Effect.LaunchConsent -> launchConsent(effect.request)
             is Effect.ShowMessage -> showMessage(effect.message)
             Effect.Close -> onBack()

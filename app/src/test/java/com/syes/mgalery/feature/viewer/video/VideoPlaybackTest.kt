@@ -8,6 +8,24 @@ import org.junit.Test
 class VideoPlaybackTest {
 
     @Test
+    fun `pauses when the activity is paused for a chooser or dialog`() {
+        assertTrue(shouldPauseOnActivityPause(changingConfigurations = false))
+    }
+
+    @Test
+    fun `does not pause when the pause is a rotation`() {
+        assertFalse(shouldPauseOnActivityPause(changingConfigurations = true))
+    }
+
+    @Test
+    fun `a lifecycle pause remembers the intent from before it`() {
+        assertTrue(playIntentAfterRelease(pausedWhilePlaying = true, playWhenReady = false))
+        assertFalse(playIntentAfterRelease(pausedWhilePlaying = false, playWhenReady = false))
+        assertTrue(playIntentAfterRelease(pausedWhilePlaying = null, playWhenReady = true))
+        assertFalse(playIntentAfterRelease(pausedWhilePlaying = null, playWhenReady = false))
+    }
+
+    @Test
     fun `holds a player only for a settled video while started and unlocked`() {
         assertTrue(shouldHoldPlayer(settledOnVideo = true, started = true, locked = false))
     }

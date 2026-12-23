@@ -47,3 +47,25 @@ fun mediaDetails(location: GeoPoint? = null) = MediaDetails(
     focalLengthMm = 6.9,
     location = location,
 )
+
+fun videoDetails(location: GeoPoint? = null) = MediaDetails(
+    name = "VID_1.mp4",
+    relativePath = "DCIM/Camera/",
+    size = 98_000_000,
+    width = 1_080,
+    height = 1_920,
+    mimeType = "video/mp4",
+    takenAt = 1_765_281_600_000,
+    make = null,
+    model = null,
+    iso = null,
+    aperture = null,
+    exposureSeconds = null,
+    focalLengthMm = null,
+    location = location,
+    type = MediaType.Video,
+    durationMs = 83_000,
+    videoCodec = "video/avc",
+    frameRate = 29.97,
+    bitrate = 12_500_000,
+)

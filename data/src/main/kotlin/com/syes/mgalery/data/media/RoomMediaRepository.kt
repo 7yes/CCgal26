@@ -17,6 +17,7 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.repository.MediaRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -147,10 +148,10 @@ class RoomMediaRepository @Inject constructor(
 
     // One query keeps the newest-first order; selections stay far below SQLite's 32,766-parameter
     // limit (API 35+), as in toggleFavorites.
-    override suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long>): List<String> =
-        dao.visibleUris(mediaIds, revealed.toList())
+    override suspend fun shareItemsOf(mediaIds: List<Long>, revealed: Set<Long>): List<ShareItem> =
+        dao.visibleShareRows(mediaIds, revealed.toList()).map { ShareItem(it.uri, it.mimeType) }
 
-    // Same parameter bound as urisOf.
+    // Same parameter bound as shareItemsOf.
     override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
         if (mediaIds.isEmpty()) emptySet() else dao.visibleIds(mediaIds, revealed.toList()).toSet()
 

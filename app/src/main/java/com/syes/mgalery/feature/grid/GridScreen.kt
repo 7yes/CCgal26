@@ -46,7 +46,7 @@ import com.syes.mgalery.R
 import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
-import com.syes.mgalery.core.share.rememberImageSharer
+import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.designsystem.component.EmptyState
 import com.syes.mgalery.designsystem.component.SelectionTopBar
@@ -80,7 +80,7 @@ fun GridRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos = viewModel.photos.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
-    val share = rememberImageSharer(snackbarHostState)
+    val share = rememberMediaSharer(snackbarHostState)
     val showMessage = rememberTrashMessages(snackbarHostState) { mediaIds ->
         viewModel.onIntent(Intent.UndoTrash(mediaIds))
     }
@@ -95,7 +95,7 @@ fun GridRoute(
         when (effect) {
             is Effect.OpenViewer -> onOpenViewer(effect.mediaId, effect.type)
             Effect.RefreshPhotos -> photos.refresh()
-            is Effect.Share -> share(effect.uris)
+            is Effect.Share -> share(effect.items)
             is Effect.OpenTagPicker -> onOpenTagPicker(effect.mediaIds)
             is Effect.LaunchConsent -> launchConsent(effect.request)
             is Effect.ShowMessage -> showMessage(effect.message)

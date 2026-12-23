@@ -6,6 +6,7 @@ import com.syes.mgalery.core.mvi.UiState
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.policy.GridColumns
 
 object GridContract {
@@ -51,7 +52,7 @@ object GridContract {
         /** The day changed since the date headers were built (Today / Yesterday are stale). */
         data object RefreshPhotos : Effect
 
-        data class Share(val uris: List<String>) : Effect
+        data class Share(val items: List<ShareItem>) : Effect
         data class OpenTagPicker(val mediaIds: List<Long>) : Effect
         data class LaunchConsent(val request: ConsentRequest) : Effect
         data class ShowMessage(val message: TrashMessage) : Effect

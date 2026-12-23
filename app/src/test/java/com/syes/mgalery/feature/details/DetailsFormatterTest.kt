@@ -44,6 +44,21 @@ class DetailsFormatterTest {
     }
 
     @Test
+    fun `frame rate drops trailing zeros`() {
+        assertEquals("30 fps", formatter.frameRate(30.0))
+        assertEquals("29.97 fps", formatter.frameRate(29.97))
+        assertEquals("59.94 fps", formatter.frameRate(59.94))
+    }
+
+    @Test
+    fun `bitrate picks the unit`() {
+        assertEquals("12.5 Mbps", formatter.bitrate(12_500_000))
+        assertEquals("8 Mbps", formatter.bitrate(8_000_000))
+        assertEquals("800 kbps", formatter.bitrate(800_000))
+        assertEquals("500 bps", formatter.bitrate(500))
+    }
+
+    @Test
     fun `coordinates use five decimals`() {
         assertEquals("4.71100, -74.07210", formatter.coordinates(GeoPoint(4.711, -74.0721)))
     }

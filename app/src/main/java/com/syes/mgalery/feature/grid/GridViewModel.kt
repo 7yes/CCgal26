@@ -10,7 +10,7 @@ import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.usecase.media.FilterVisible
-import com.syes.mgalery.domain.usecase.media.GetMediaUris
+import com.syes.mgalery.domain.usecase.media.GetShareItems
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
 import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
@@ -42,7 +42,7 @@ class GridViewModel @AssistedInject constructor(
     observeAppSettings: ObserveAppSettings,
     private val setGridColumns: SetGridColumns,
     private val toggleFavorite: ToggleFavorite,
-    private val getMediaUris: GetMediaUris,
+    private val getShareItems: GetShareItems,
     private val trashActions: TrashActions,
     private val clock: Clock,
     observeLockState: ObserveLockState,
@@ -113,10 +113,10 @@ class GridViewModel @AssistedInject constructor(
                 // Past the cap the Route refuses to share and says so: the selection stays, to be
                 // trimmed. (There are never more URIs than IDs.)
                 if (ids.size <= MAX_SHARE_COUNT) clearSelection()
-                // GetMediaUris already keeps only visible photos (the same rule as FilterVisible).
+                // GetShareItems already keeps only visible items (the same rule as FilterVisible).
                 viewModelScope.launch {
-                    val uris = getMediaUris(ids)
-                    if (uris.isNotEmpty()) emit(Effect.Share(uris))
+                    val items = getShareItems(ids)
+                    if (items.isNotEmpty()) emit(Effect.Share(items))
                 }
             }
 

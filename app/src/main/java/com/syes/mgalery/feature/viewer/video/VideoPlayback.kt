@@ -91,3 +91,18 @@ fun shouldAutoPlay(sameMedia: Boolean, wasPlaying: Boolean, covered: Boolean): B
 
 /** A video that reached its end is not "playing": rebuilding must not replay it. */
 fun wantsToPlay(playWhenReady: Boolean, ended: Boolean): Boolean = playWhenReady && !ended
+
+/**
+ * Whether the video pauses when the activity pauses. A rotation pauses the activity too, but the
+ * rebuilt player must carry on, so only a pause with no configuration change (the Share chooser,
+ * the system delete-consent dialog) counts.
+ */
+fun shouldPauseOnActivityPause(changingConfigurations: Boolean): Boolean = !changingConfigurations
+
+/**
+ * The play-when-ready intent to remember when the player is let go. After a lifecycle pause the
+ * player's own flag is already false, so the intent captured just before the pause wins
+ * ([pausedWhilePlaying], null when no lifecycle pause happened).
+ */
+fun playIntentAfterRelease(pausedWhilePlaying: Boolean?, playWhenReady: Boolean): Boolean =
+    pausedWhilePlaying ?: playWhenReady

@@ -7,6 +7,7 @@ import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
@@ -123,7 +124,21 @@ class ViewerViewModelTest {
         val viewModel = viewModel(2)
         viewModel.effects.test {
             viewModel.onIntent(Intent.ShareClicked(media.items.value[1]))
-            assertEquals(Effect.Share(listOf(media.items.value[1].uri)), awaitItem())
+            val item = media.items.value[1]
+            assertEquals(Effect.Share(listOf(ShareItem(item.uri, item.mimeType))), awaitItem())
+        }
+    }
+
+    @Test
+    fun `share sends a video with its own mime type`() = runTest {
+        media.items.value = listOf(mediaItem(1, type = MediaType.Video))
+        val viewModel = viewModel(1)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareClicked(media.items.value[0]))
+            assertEquals(
+                Effect.Share(listOf(ShareItem(media.items.value[0].uri, "video/mp4"))),
+                awaitItem(),
+            )
         }
     }
 

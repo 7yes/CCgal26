@@ -185,8 +185,8 @@ interface MediaDao {
         }
     }
 
-    @Query("SELECT m.uri FROM media m WHERE m.id IN (:ids) AND $VISIBLE $NEWEST_FIRST")
-    suspend fun visibleUris(ids: List<Long>, revealedIds: List<Long>): List<String>
+    @Query("SELECT m.uri, m.mimeType FROM media m WHERE m.id IN (:ids) AND $VISIBLE $NEWEST_FIRST")
+    suspend fun visibleShareRows(ids: List<Long>, revealedIds: List<Long>): List<ShareRow>
 
     @Query("SELECT m.id FROM media m WHERE m.id IN (:ids) AND $VISIBLE")
     suspend fun visibleIds(ids: List<Long>, revealedIds: List<Long>): List<Long>

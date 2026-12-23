@@ -11,6 +11,7 @@ import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeLockRepository
@@ -22,7 +23,7 @@ import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.FilterVisible
-import com.syes.mgalery.domain.usecase.media.GetMediaUris
+import com.syes.mgalery.domain.usecase.media.GetShareItems
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
 import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
@@ -72,7 +73,7 @@ class GridViewModelTest {
         ObserveAppSettings(settings),
         SetGridColumns(settings),
         ToggleFavorite(mediaRepository),
-        GetMediaUris(mediaRepository, revealed),
+        GetShareItems(mediaRepository, revealed),
         trashActions(trash),
         clock,
         ObserveLockState(lock),
@@ -195,9 +196,35 @@ class GridViewModelTest {
 
         viewModel.effects.test {
             viewModel.onIntent(Intent.ShareSelected)
-            assertEquals(Effect.Share(listOf(mediaItem(1).uri, mediaItem(3).uri)), awaitItem())
+            assertEquals(
+                Effect.Share(
+                    listOf(
+                        ShareItem(mediaItem(1).uri, "image/jpeg"),
+                        ShareItem(mediaItem(3).uri, "image/jpeg"),
+                    ),
+                ),
+                awaitItem(),
+            )
         }
         assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
+    @Test
+    fun `share carries each item's mime type`() = runTest {
+        media.items.value = listOf(mediaItem(1), mediaItem(2, type = MediaType.Video))
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 2L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            val share = awaitItem() as Effect.Share
+            assertEquals(
+                listOf("video/mp4", "image/jpeg").toSet(),
+                share.items.map {
+                    it.mimeType
+                }.toSet(),
+            )
+        }
     }
 
     @Test
@@ -258,7 +285,10 @@ class GridViewModelTest {
         viewModel.effects.test {
             viewModel.onIntent(Intent.ShareSelected)
             // The Route refuses it and says there are too many.
-            assertEquals(Effect.Share(media.items.value.map { it.uri }), awaitItem())
+            assertEquals(
+                Effect.Share(media.items.value.map { ShareItem(it.uri, it.mimeType) }),
+                awaitItem(),
+            )
         }
         assertEquals(all, viewModel.state.value.selection)
     }
@@ -418,7 +448,15 @@ class GridViewModelTest {
 
             viewModel.onIntent(Intent.SelectionChanged(stale))
             viewModel.onIntent(Intent.ShareSelected)
-            assertEquals(Effect.Share(listOf(mediaItem(1).uri, mediaItem(3).uri)), awaitItem())
+            assertEquals(
+                Effect.Share(
+                    listOf(
+                        ShareItem(mediaItem(1).uri, "image/jpeg"),
+                        ShareItem(mediaItem(3).uri, "image/jpeg"),
+                    ),
+                ),
+                awaitItem(),
+            )
 
             viewModel.onIntent(Intent.SelectionChanged(stale))
             viewModel.onIntent(Intent.FavoriteSelected)

@@ -118,11 +118,7 @@ class AndroidMediaStoreSource @Inject constructor(
                 trySend(Unit)
             }
         }
-        resolver.registerContentObserver(
-            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-            true,
-            observer,
-        )
+        observedMediaUris().forEach { resolver.registerContentObserver(it, true, observer) }
         awaitClose { resolver.unregisterContentObserver(observer) }
     }.conflate()
 

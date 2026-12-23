@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.syes.mgalery.core.privacy.PrivacyMode
 import com.syes.mgalery.domain.model.GeoPoint
 import com.syes.mgalery.domain.model.LockState
+import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.repository.TagRepository
@@ -13,6 +14,7 @@ import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.mediaDetails
 import com.syes.mgalery.domain.testing.revealedTags
+import com.syes.mgalery.domain.testing.videoDetails
 import com.syes.mgalery.domain.usecase.media.GetMediaDetails
 import com.syes.mgalery.domain.usecase.privacy.ObserveMediaHidden
 import com.syes.mgalery.domain.usecase.privacy.ObserveVisibleMediaTags
@@ -59,6 +61,23 @@ class DetailsViewModelTest {
         val details = mediaDetails()
         media.detailsById[5] = details
         assertEquals(State(loading = false, details = details), viewModel().state.value)
+    }
+
+    @Test
+    fun `a video shows its video fields and no camera data`() = runTest {
+        val details = videoDetails()
+        media.detailsById[5] = details
+
+        val loaded = viewModel().state.value.details!!
+
+        assertEquals(MediaType.Video, loaded.type)
+        assertEquals(83_000L, loaded.durationMs)
+        assertEquals("video/avc", loaded.videoCodec)
+        assertEquals(29.97, loaded.frameRate!!, 0.0)
+        assertEquals(12_500_000L, loaded.bitrate)
+        assertNull(loaded.make)
+        assertNull(loaded.iso)
+        assertEquals(details, loaded)
     }
 
     @Test

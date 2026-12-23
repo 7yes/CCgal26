@@ -158,7 +158,7 @@ class PrivateVisibilityTest {
         seed()
         assertEquals(
             listOf(mediaEntity(2).uri),
-            mediaDao.visibleUris(listOf(2, 3), listOf(ana)),
+            mediaDao.visibleShareRows(listOf(2, 3), listOf(ana)).map { it.uri },
         )
     }
 

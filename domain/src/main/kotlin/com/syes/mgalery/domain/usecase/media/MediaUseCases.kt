@@ -6,6 +6,7 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
@@ -96,15 +97,15 @@ class ToggleFavorite @Inject constructor(private val repository: MediaRepository
     }
 }
 
-class GetMediaUris @Inject constructor(
+class GetShareItems @Inject constructor(
     private val repository: MediaRepository,
     private val revealedTags: ObserveRevealedTags,
 ) {
-    suspend operator fun invoke(mediaIds: Collection<Long>): List<String> =
+    suspend operator fun invoke(mediaIds: Collection<Long>): List<ShareItem> =
         if (mediaIds.isEmpty()) {
             emptyList()
         } else {
-            repository.urisOf(mediaIds.toList(), revealedTags.current())
+            repository.shareItemsOf(mediaIds.toList(), revealedTags.current())
         }
 }
 

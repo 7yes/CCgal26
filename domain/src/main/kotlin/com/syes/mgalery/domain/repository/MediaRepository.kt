@@ -6,6 +6,7 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -41,8 +42,11 @@ interface MediaRepository {
     /** Favorites every picture in [mediaIds], or un-favorites them all when every one already is (atomic). */
     suspend fun toggleFavorites(mediaIds: List<Long>)
 
-    /** Content URIs of the visible pictures among [mediaIds], newest first (for sharing). */
-    suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long> = emptySet()): List<String>
+    /** Content URI and MIME type of the visible items among [mediaIds], newest first (for sharing). */
+    suspend fun shareItemsOf(
+        mediaIds: List<Long>,
+        revealed: Set<Long> = emptySet(),
+    ): List<ShareItem>
 
     /** The pictures among [mediaIds] the gallery shows with [revealed] (not binned, not hidden). */
     suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long> = emptySet()): Set<Long>

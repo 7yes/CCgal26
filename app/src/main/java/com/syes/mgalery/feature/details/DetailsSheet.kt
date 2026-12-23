@@ -41,10 +41,12 @@ import com.syes.mgalery.designsystem.component.TagLabel
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.domain.model.GeoPoint
 import com.syes.mgalery.domain.model.MediaDetails
+import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.feature.details.DetailsContract.Effect
 import com.syes.mgalery.feature.details.DetailsContract.Intent
 import com.syes.mgalery.feature.details.DetailsContract.State
+import com.syes.mgalery.feature.grid.formatDuration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -140,23 +142,39 @@ private fun DetailsRows(details: MediaDetails, onIntent: (Intent) -> Unit) {
             notAvailable
         },
     )
-    DetailRow(
-        stringResource(R.string.details_camera),
-        formatter.camera(details.make, details.model) ?: notAvailable,
-    )
-    DetailRow(stringResource(R.string.details_iso), details.iso?.toString() ?: notAvailable)
-    DetailRow(
-        stringResource(R.string.details_aperture),
-        details.aperture?.let(formatter::aperture) ?: notAvailable,
-    )
-    DetailRow(
-        stringResource(R.string.details_exposure),
-        details.exposureSeconds?.let(formatter::exposure) ?: notAvailable,
-    )
-    DetailRow(
-        stringResource(R.string.details_focal_length),
-        details.focalLengthMm?.let(formatter::focalLength) ?: notAvailable,
-    )
+    if (details.type == MediaType.Video) {
+        DetailRow(
+            stringResource(R.string.details_duration),
+            details.durationMs?.let(::formatDuration) ?: notAvailable,
+        )
+        DetailRow(stringResource(R.string.details_codec), details.videoCodec ?: notAvailable)
+        DetailRow(
+            stringResource(R.string.details_frame_rate),
+            details.frameRate?.let(formatter::frameRate) ?: notAvailable,
+        )
+        DetailRow(
+            stringResource(R.string.details_bitrate),
+            details.bitrate?.let(formatter::bitrate) ?: notAvailable,
+        )
+    } else {
+        DetailRow(
+            stringResource(R.string.details_camera),
+            formatter.camera(details.make, details.model) ?: notAvailable,
+        )
+        DetailRow(stringResource(R.string.details_iso), details.iso?.toString() ?: notAvailable)
+        DetailRow(
+            stringResource(R.string.details_aperture),
+            details.aperture?.let(formatter::aperture) ?: notAvailable,
+        )
+        DetailRow(
+            stringResource(R.string.details_exposure),
+            details.exposureSeconds?.let(formatter::exposure) ?: notAvailable,
+        )
+        DetailRow(
+            stringResource(R.string.details_focal_length),
+            details.focalLengthMm?.let(formatter::focalLength) ?: notAvailable,
+        )
+    }
     DetailRow(
         stringResource(R.string.details_location),
         details.location?.let(formatter::coordinates) ?: notAvailable,
@@ -208,6 +226,37 @@ private fun DetailTags(tags: List<Tag>) {
             ) {
                 tags.forEach { TagLabel(it.name) }
             }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun VideoDetailsPreview() {
+    val details = MediaDetails(
+        name = "VID_20261209.mp4",
+        relativePath = "DCIM/Camera/",
+        size = 98_000_000,
+        width = 1080,
+        height = 1920,
+        mimeType = "video/mp4",
+        takenAt = 1_765_281_600_000,
+        make = null,
+        model = null,
+        iso = null,
+        aperture = null,
+        exposureSeconds = null,
+        focalLengthMm = null,
+        location = GeoPoint(4.711, -74.0721),
+        type = MediaType.Video,
+        durationMs = 83_000,
+        videoCodec = "video/avc",
+        frameRate = 29.97,
+        bitrate = 12_500_000,
+    )
+    VeilTheme {
+        Surface {
+            DetailsContent(state = State(loading = false, details = details), onIntent = {})
         }
     }
 }

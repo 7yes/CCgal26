@@ -25,6 +25,9 @@ data class MediaItem(
     val durationMs: Long? = null,
 )
 
+/** What the Sharesheet needs of one visible item: its content URI and the MIME type of its index row. */
+data class ShareItem(val uri: String, val mimeType: String)
+
 /** Narrows any [MediaFilter] by media type; [All] keeps pictures and videos together. */
 enum class MediaTypeFilter {
     All,
@@ -62,7 +65,10 @@ data class Albums(val all: Album, val favorites: Album, val folders: List<Album>
 
 data class GeoPoint(val latitude: Double, val longitude: Double)
 
-/** File info plus EXIF; EXIF fields are null when missing or unreadable. */
+/**
+ * File info plus EXIF for pictures or container metadata for videos; those fields are null when missing
+ * or unreadable. [width]/[height] are as displayed (rotation applied).
+ */
 data class MediaDetails(
     val name: String,
     val relativePath: String?,
@@ -78,6 +84,15 @@ data class MediaDetails(
     val exposureSeconds: Double?,
     val focalLengthMm: Double?,
     val location: GeoPoint?,
+    val type: MediaType = MediaType.Image,
+    /** Videos only: playback length in millis. */
+    val durationMs: Long? = null,
+    /** Videos only: the video track's mime type (e.g. video/avc), else the container's. */
+    val videoCodec: String? = null,
+    /** Videos only: frames per second. */
+    val frameRate: Double? = null,
+    /** Videos only: average bits per second. */
+    val bitrate: Long? = null,
 )
 
 /** How much of the photo library the user granted. */

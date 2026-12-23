@@ -18,3 +18,6 @@ fun formatDuration(ms: Long): String {
         String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
     }
 }
+
+/** The badge text: null (just the play glyph) when the duration is unknown or zero. */
+fun durationLabel(ms: Long?): String? = ms?.takeIf { it > 0 }?.let(::formatDuration)

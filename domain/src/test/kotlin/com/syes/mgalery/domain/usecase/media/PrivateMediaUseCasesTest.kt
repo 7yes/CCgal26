@@ -33,14 +33,17 @@ class PrivateMediaUseCasesTest {
     fun `positions and share uris skip a private picture until unlocked`() = runTest {
         selection.state.value = setOf(ana.id)
         val position = GetMediaPosition(media, revealed)
-        val uris = GetMediaUris(media, revealed)
+        val shareItems = GetShareItems(media, revealed)
 
         assertNull(position(MediaFilter.All, 2))
-        assertEquals(listOf(mediaItem(3).uri), uris(listOf(3L, 2L)))
+        assertEquals(listOf(mediaItem(3).uri), shareItems(listOf(3L, 2L)).map { it.uri })
 
         lock.set(LockState.UNLOCKED)
         assertEquals(1, position(MediaFilter.All, 2))
-        assertEquals(listOf(mediaItem(3).uri, mediaItem(2).uri), uris(listOf(3L, 2L)))
+        assertEquals(
+            listOf(mediaItem(3).uri, mediaItem(2).uri),
+            shareItems(listOf(3L, 2L)).map { it.uri },
+        )
     }
 
     @Test

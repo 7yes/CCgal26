@@ -6,6 +6,7 @@ import com.syes.mgalery.core.mvi.UiState
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.ShareItem
 
 object ViewerContract {
     /** [initialPage] is null until the opened picture's position is known. */
@@ -31,7 +32,7 @@ object ViewerContract {
     sealed interface Effect : UiEffect {
         data class OpenDetails(val mediaId: Long) : Effect
         data class OpenTags(val mediaId: Long) : Effect
-        data class Share(val uris: List<String>) : Effect
+        data class Share(val items: List<ShareItem>) : Effect
         data class LaunchConsent(val request: ConsentRequest) : Effect
         data class ShowMessage(val message: TrashMessage) : Effect
         data object Close : Effect

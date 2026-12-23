@@ -84,6 +84,9 @@ data class FolderRow(
 
 data class CollectionRow(val count: Int, val coverUri: String?, val latest: Long?)
 
+/** What sharing needs of one item: its content URI and the MIME type of its row. */
+data class ShareRow(val uri: String, val mimeType: String)
+
 /**
  * Pictures Veil itself moved to the bin: the only ones auto-empty may delete (spec §3.2).
  * Written after MediaStore confirms the trash, pruned once a picture leaves the bin. [dateExpires]

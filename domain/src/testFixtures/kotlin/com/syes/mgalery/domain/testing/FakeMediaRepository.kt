@@ -7,6 +7,7 @@ import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaTypeFilter
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.policy.PrivateBrowserPolicy
 import com.syes.mgalery.domain.policy.VisibilityPolicy
 import com.syes.mgalery.domain.repository.MediaRepository
@@ -72,9 +73,9 @@ class FakeMediaRepository : MediaRepository {
         }
     }
 
-    override suspend fun urisOf(mediaIds: List<Long>, revealed: Set<Long>): List<String> =
+    override suspend fun shareItemsOf(mediaIds: List<Long>, revealed: Set<Long>): List<ShareItem> =
         items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }
-            .map { it.uri }
+            .map { ShareItem(it.uri, it.mimeType) }
 
     override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
         items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }

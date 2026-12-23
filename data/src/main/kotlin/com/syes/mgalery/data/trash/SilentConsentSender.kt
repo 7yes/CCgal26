@@ -6,8 +6,8 @@ import android.content.Context
 import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import android.util.Log
+import com.syes.mgalery.data.sync.observedMediaUris
 import com.syes.mgalery.domain.model.ConsentRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -37,12 +37,8 @@ class PendingIntentSilentSender @Inject constructor(
         }
         val resolver = context.contentResolver
         // Registered before sending, so the change can't slip past.
-        resolver.registerContentObserver(
-            // The Files collection covers images and videos, whichever the request touches.
-            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-            true,
-            observer,
-        )
+        // Images and Video, whichever the request touches; audio and documents don't end the wait.
+        observedMediaUris().forEach { resolver.registerContentObserver(it, true, observer) }
         return try {
             pendingIntent.send(context, 0, null, null, null, null, backgroundStartOptions())
             // MediaProvider applies the change asynchronously: wait for it so the re-read sees it.

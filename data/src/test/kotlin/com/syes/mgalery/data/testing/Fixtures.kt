@@ -31,6 +31,7 @@ fun mediaEntity(
     size: Long = 1_000,
     mediaType: Int = MEDIA_TYPE_IMAGE,
     durationMs: Long? = null,
+    mimeType: String = "image/jpeg",
 ) = MediaEntity(
     id = id,
     volumeName = volumeName,
@@ -42,7 +43,7 @@ fun mediaEntity(
     size = size,
     width = 4_000,
     height = 3_000,
-    mimeType = "image/jpeg",
+    mimeType = mimeType,
     bucketId = bucketId,
     bucketName = bucketName,
     relativePath = "DCIM/Camera/",
