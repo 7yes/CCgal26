@@ -6,6 +6,7 @@ import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.policy.PrivateBrowserPolicy
 import com.syes.mgalery.domain.policy.VisibilityPolicy
 import com.syes.mgalery.domain.repository.MediaRepository
@@ -47,15 +48,20 @@ class FakeMediaRepository : MediaRepository {
         filter: MediaFilter,
         revealed: Set<Long>,
         startAt: Int,
+        type: MediaTypeFilter,
     ): Flow<PagingData<MediaItem>> =
-        items.map { list -> PagingData.from(list.filter { it.shows(filter, revealed) }) }
+        items.map { list -> PagingData.from(list.filter { it.shows(filter, revealed, type) }) }
 
     override fun albums(revealed: Set<Long>): Flow<Albums> = albumsState
 
-    override suspend fun positionOf(filter: MediaFilter, mediaId: Long, revealed: Set<Long>): Int? =
-        items.value.filter { it.shows(filter, revealed) }
-            .indexOfFirst { it.id == mediaId }
-            .takeIf { it >= 0 }
+    override suspend fun positionOf(
+        filter: MediaFilter,
+        mediaId: Long,
+        revealed: Set<Long>,
+        type: MediaTypeFilter,
+    ): Int? = items.value.filter { it.shows(filter, revealed, type) }
+        .indexOfFirst { it.id == mediaId }
+        .takeIf { it >= 0 }
 
     override suspend fun details(mediaId: Long): MediaDetails? = detailsById[mediaId]
 
@@ -84,7 +90,12 @@ class FakeMediaRepository : MediaRepository {
     private fun MediaItem.privateTags(): Set<Long> =
         mediaTags[id].orEmpty().filterTo(HashSet()) { it in privateTagIds }
 
-    private fun MediaItem.shows(filter: MediaFilter, revealed: Set<Long>): Boolean {
+    private fun MediaItem.shows(
+        filter: MediaFilter,
+        revealed: Set<Long>,
+        type: MediaTypeFilter = MediaTypeFilter.All,
+    ): Boolean {
+        if (!type.matches(this.type)) return false
         if (filter is MediaFilter.Private) {
             return PrivateBrowserPolicy.matches(privateTags(), filter.tagId)
         }

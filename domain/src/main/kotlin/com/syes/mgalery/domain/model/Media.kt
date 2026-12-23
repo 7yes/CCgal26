@@ -1,7 +1,9 @@
 package com.syes.mgalery.domain.model
 
+enum class MediaType { Image, Video }
+
 /**
- * A picture from the local index. [takenAt] is epoch millis (date taken, else date added) and is
+ * A picture or video from the local index. [takenAt] is epoch millis (date taken, else date added) and is
  * the timeline order. [width]/[height] are as displayed (EXIF rotation applied).
  */
 data class MediaItem(
@@ -18,7 +20,24 @@ data class MediaItem(
     val isFavorite: Boolean,
     /** Carries at least one private tag (the 🔒 badge; spec §3.4). */
     val hasPrivateTags: Boolean = false,
+    val type: MediaType = MediaType.Image,
+    /** Playback length in millis; null for pictures and for videos whose length is unknown. */
+    val durationMs: Long? = null,
 )
+
+/** Narrows any [MediaFilter] by media type; [All] keeps pictures and videos together. */
+enum class MediaTypeFilter {
+    All,
+    Photos,
+    Videos,
+    ;
+
+    fun matches(type: MediaType): Boolean = when (this) {
+        All -> true
+        Photos -> type == MediaType.Image
+        Videos -> type == MediaType.Video
+    }
+}
 
 /** Which pictures a grid or the viewer shows. */
 sealed interface MediaFilter {

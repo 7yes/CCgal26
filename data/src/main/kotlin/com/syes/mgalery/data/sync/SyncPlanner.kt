@@ -9,7 +9,13 @@ import com.syes.mgalery.domain.model.MediaAccess
  */
 data class VolumeCursor(val version: String, val generation: Long, val verified: Boolean = true)
 
+/** Index schema of the stored cursors: 1 mirrored only images, 2 images and videos. */
+internal const val LEGACY_INDEX_VERSION = 1
+internal const val INDEX_VERSION = 2
+
 /**
+ * [indexVersion]: what the mirrored rows cover. An older one forces one full rescan, so rows the
+ * old index never read (videos) are picked up even though their generation is below the cursor.
  * [fromLegacy]: the cursors were migrated from M3, which never compared fingerprints, so not even
  * the rows a partial grant showed were checked. Never stored: the next write drops the M3 key.
  */
@@ -17,6 +23,7 @@ data class SyncState(
     val access: MediaAccess?,
     val cursors: Map<String, VolumeCursor>,
     val fromLegacy: Boolean = false,
+    val indexVersion: Int = INDEX_VERSION,
 )
 
 sealed interface ScanPlan {
@@ -33,6 +40,7 @@ internal object SyncPlanner {
         previousAccess: MediaAccess?,
         cursor: VolumeCursor?,
         currentVersion: String,
+        indexVersion: Int = INDEX_VERSION,
     ): ScanPlan = when {
         // A partial grant can add old photos (old generations): no shortcut is safe.
         access != MediaAccess.FULL -> ScanPlan.Full
@@ -42,6 +50,9 @@ internal object SyncPlanner {
 
         // Generations are meaningless across MediaStore versions (e.g. after a data wipe).
         cursor == null || cursor.version != currentVersion -> ScanPlan.Full
+
+        // The index predates a media type: its cursor can't see rows that were always there.
+        indexVersion != INDEX_VERSION -> ScanPlan.Full
 
         else -> ScanPlan.Incremental(cursor.generation)
     }

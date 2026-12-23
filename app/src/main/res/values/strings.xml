@@ -46,8 +46,8 @@
 
     <!-- Onboarding -->
     <string name="onboarding_photos_title">Your photos, kept private</string>
-    <string name="onboarding_photos_body">Veil shows the pictures already on this phone. Nothing is uploaded or copied.</string>
-    <string name="onboarding_photos_denied">Veil needs access to your photos to show your gallery.</string>
+    <string name="onboarding_photos_body">Veil shows the photos and videos already on this phone. Nothing is uploaded or copied.</string>
+    <string name="onboarding_photos_denied">Veil needs access to your photos and videos to show your gallery.</string>
     <string name="onboarding_photos_allow">Allow access</string>
     <string name="onboarding_media_title">Delete without interruptions</string>
     <string name="onboarding_media_body">Allow media management so Veil can move pictures to the Recycle bin and empty it without asking every time.</string>
@@ -58,10 +58,10 @@
     <string name="tab_photos">Photos</string>
     <string name="tab_albums">Albums</string>
     <string name="tab_search">Search</string>
-    <string name="access_none_title">Veil can\'t see your photos</string>
-    <string name="access_none_body">Allow access to your photos to browse your gallery.</string>
+    <string name="access_none_title">Veil can\'t see your photos and videos</string>
+    <string name="access_none_body">Allow access to your photos and videos to browse your gallery.</string>
     <string name="access_grant">Grant access</string>
-    <string name="access_partial">Veil can only see some photos</string>
+    <string name="access_partial">Veil can only see some photos and videos</string>
     <string name="access_allow_all">Allow all</string>
 
     <!-- Grid -->

@@ -20,7 +20,7 @@ A fast, private, professional-looking local photo gallery:
 ## 2. Scope
 
 ### In scope (v1)
-1. Photo grid (timeline) of all local **images**.
+1. Photo grid (timeline) of all local **images**. *(Amended 2026-12-23, M5: videos are in scope; the timeline, albums, search, tags, favorites, bin, share and viewer handle images and videos alike.)*
 2. Albums: collections (All, Favorites, Recycle bin) + device folders (MediaStore buckets).
 3. Full-screen viewer: swipe, pinch/double-tap zoom, shared-element transition from grid.
 4. Details sheet: file info, EXIF (camera, ISO, aperture, exposure, focal length), GPS with "Open in Maps", tags.
@@ -35,7 +35,7 @@ A fast, private, professional-looking local photo gallery:
 
 ### Out of scope (later phases)
 - Encrypted vault that physically moves private photos into app-private storage (Private option C, phase 2).
-- Videos.
+- ~~Videos~~ (moved into scope by M5, 2026-12-23).
 - ML Kit auto-tag suggestions, duplicate / similar finder.
 - Cloud sync / backup of tags.
 
@@ -140,6 +140,7 @@ The SQL queries in `:data` implement the same rules; DAO tests assert parity wit
 ### 5.1 MediaStore index in Room
 MediaStore cannot filter by app tags/favorites/private rules, so `:data` mirrors image metadata into Room; files are never copied.
 - Sync triggers: app start, `ContentObserver` on `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` (debounced 500 ms), after consent completions.
+- **Amended 2026-12-23 (M5):** the sync reads `MediaStore.Files` filtered to `MEDIA_TYPE_IMAGE` and `MEDIA_TYPE_VIDEO` (one query, one generation, one ID scan) and observes the Files collection. Each row's `uri` is built from the Images or Video collection by media type. `media` gains `mediaType` and `durationMs`; new permission `READ_MEDIA_VIDEO`.
 - Incremental: query rows with `GENERATION_MODIFIED > lastGeneration` (incl. trashed via `QUERY_ARG_MATCH_TRASHED = MATCH_INCLUDE`); then an ID-only scan removes rows for files deleted outside the app.
 - If `MediaStore.getVersion()` changes → full resync. `lastGeneration` and `mediaStoreVersion` stored in DataStore.
 

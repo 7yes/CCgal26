@@ -3,10 +3,12 @@ package com.syes.mgalery.data.testing
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.syes.mgalery.data.db.MEDIA_TYPE_IMAGE
 import com.syes.mgalery.data.db.MediaEntity
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.db.mediaFingerprint
 import com.syes.mgalery.data.sync.MediaRow
+import com.syes.mgalery.domain.model.MediaType
 
 const val PRIMARY = "external_primary"
 
@@ -27,6 +29,8 @@ fun mediaEntity(
     isAvailable: Boolean = true,
     volumeName: String = PRIMARY,
     size: Long = 1_000,
+    mediaType: Int = MEDIA_TYPE_IMAGE,
+    durationMs: Long? = null,
 ) = MediaEntity(
     id = id,
     volumeName = volumeName,
@@ -47,6 +51,8 @@ fun mediaEntity(
     dateExpires = null,
     isAvailable = isAvailable,
     fingerprint = mediaFingerprint(size, 4_000, 3_000),
+    mediaType = mediaType,
+    durationMs = durationMs,
 )
 
 fun mediaRow(
@@ -74,4 +80,20 @@ fun mediaRow(
     isTrashed = isTrashed,
     dateExpires = dateExpires,
     generation = generation,
+)
+
+/** A video row: same defaults as [mediaRow], with a duration. */
+fun videoRow(
+    id: Long,
+    generation: Long = id,
+    volumeName: String = PRIMARY,
+    isTrashed: Boolean = false,
+    size: Long = 5_000,
+    durationMs: Long = 12_000,
+) = mediaRow(id, generation, volumeName, isTrashed, size).copy(
+    uri = "content://media/$volumeName/video/media/$id",
+    name = "VID_$id.mp4",
+    mimeType = "video/mp4",
+    mediaType = MediaType.Video,
+    durationMs = durationMs,
 )

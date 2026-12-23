@@ -16,6 +16,7 @@ import androidx.core.content.edit
 
 private val MEDIA_PERMISSIONS = arrayOf(
     Manifest.permission.READ_MEDIA_IMAGES,
+    Manifest.permission.READ_MEDIA_VIDEO,
     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
     Manifest.permission.ACCESS_MEDIA_LOCATION,
 )
@@ -24,7 +25,7 @@ private const val PERMISSION_HISTORY_PREFS = "veil_permission_history"
 private const val KEY_PHOTOS_ASKED = "photos_asked"
 
 /**
- * Returns a function that shows the photo permission dialog. [onResult] gets
+ * Returns a function that shows the photo and video permission dialog. [onResult] gets
  * `permanentlyDenied = true` only when nothing was granted and Android will not show the dialog
  * again, so the UI must open app settings. A cancelled request (empty result) never calls
  * [onResult], and a first-time denial or first dismissal is never permanent. Whether Veil has ever
@@ -51,6 +52,7 @@ fun rememberMediaPermissionLauncher(onResult: (permanentlyDenied: Boolean) -> Un
         val askedBefore = prefs.getBoolean(KEY_PHOTOS_ASKED, false)
         prefs.edit { putBoolean(KEY_PHOTOS_ASKED, true) }
         val anyGranted = grants[Manifest.permission.READ_MEDIA_IMAGES] == true ||
+            grants[Manifest.permission.READ_MEDIA_VIDEO] == true ||
             grants[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true
         val rationaleAfter = activity
             ?.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_IMAGES) ?: true

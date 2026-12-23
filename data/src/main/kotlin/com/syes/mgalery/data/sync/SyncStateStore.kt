@@ -3,6 +3,7 @@ package com.syes.mgalery.data.sync
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.syes.mgalery.domain.model.MediaAccess
@@ -23,13 +24,25 @@ class DataStoreSyncStateStore @Inject constructor(private val dataStore: DataSto
             MediaAccess.entries.firstOrNull { it.name == name }
         }
         val stored = prefs[CURSORS]
-        if (stored != null) return SyncState(access, stored.mapNotNull(::decode).toMap())
+        // Cursors without a stored schema were written before videos were indexed.
+        val hasCursors = stored != null || prefs[LEGACY_CURSORS] != null
+        val indexVersion =
+            prefs[INDEX_VERSION_KEY] ?: if (hasCursors) LEGACY_INDEX_VERSION else INDEX_VERSION
+        if (stored != null) {
+            return SyncState(
+                access,
+                stored.mapNotNull(::decode).toMap(),
+                indexVersion = indexVersion,
+            )
+        }
         // M3 cursors have no flag and M3 never compared fingerprints: one extra verifying sync of
         // every row is the safe way in.
-        val legacy = prefs[LEGACY_CURSORS] ?: return SyncState(access, emptyMap())
+        val legacy =
+            prefs[LEGACY_CURSORS]
+                ?: return SyncState(access, emptyMap(), indexVersion = indexVersion)
         val cursors = legacy.mapNotNull(::decodeLegacy).toMap()
             .mapValues { (_, cursor) -> cursor.copy(verified = false) }
-        return SyncState(access, cursors, fromLegacy = true)
+        return SyncState(access, cursors, fromLegacy = true, indexVersion = indexVersion)
     }
 
     override suspend fun write(state: SyncState) {
@@ -38,6 +51,7 @@ class DataStoreSyncStateStore @Inject constructor(private val dataStore: DataSto
             if (access == null) prefs.remove(ACCESS) else prefs[ACCESS] = access.name
             prefs[CURSORS] =
                 state.cursors.map { (volume, cursor) -> encode(volume, cursor) }.toSet()
+            prefs[INDEX_VERSION_KEY] = state.indexVersion
             prefs.remove(LEGACY_CURSORS)
         }
     }
@@ -45,6 +59,7 @@ class DataStoreSyncStateStore @Inject constructor(private val dataStore: DataSto
     private companion object {
         val ACCESS = stringPreferencesKey("sync_access")
         val CURSORS = stringSetPreferencesKey("sync_cursors_v2")
+        val INDEX_VERSION_KEY = intPreferencesKey("sync_index_version")
         val LEGACY_CURSORS = stringSetPreferencesKey("sync_cursors")
 
         // "volume|version|generation|1" (verified) or "…|0".

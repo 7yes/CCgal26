@@ -2,9 +2,11 @@ package com.syes.mgalery.data.sync
 
 import com.syes.mgalery.data.db.MediaEntity
 import com.syes.mgalery.data.db.mediaFingerprint
+import com.syes.mgalery.data.db.toColumn
+import com.syes.mgalery.domain.model.MediaType
 import kotlinx.coroutines.flow.Flow
 
-/** One MediaStore image row. */
+/** One MediaStore image or video row. */
 data class MediaRow(
     val id: Long,
     val volumeName: String,
@@ -23,9 +25,11 @@ data class MediaRow(
     val isTrashed: Boolean,
     val dateExpires: Long?,
     val generation: Long,
+    val mediaType: MediaType = MediaType.Image,
+    val durationMs: Long? = null,
 )
 
-/** Read access to MediaStore images (faked in tests). Implementations block: call them off the main thread. */
+/** Read access to MediaStore images and videos (faked in tests). Implementations block: call them off the main thread. */
 interface MediaStoreSource {
     /** Mounted external volumes mapped to their MediaStore version. */
     fun volumes(): Map<String, String>
@@ -47,10 +51,10 @@ interface MediaStoreSource {
         onBatch: suspend (List<MediaRow>) -> Unit,
     )
 
-    /** Every image ID currently in [volume], trashed included. Throws if MediaStore is unavailable. */
+    /** Every image and video ID currently in [volume], trashed included. Throws if MediaStore is unavailable. */
     fun ids(volume: String): Set<Long>
 
-    /** Emits when MediaStore reports an image change. */
+    /** Emits when MediaStore reports an image or video change. */
     fun changes(): Flow<Unit>
 }
 
@@ -74,4 +78,6 @@ internal fun MediaRow.toEntity() = MediaEntity(
     dateExpires = dateExpires,
     isAvailable = true,
     fingerprint = mediaFingerprint(size, width, height),
+    mediaType = mediaType.toColumn(),
+    durationMs = durationMs,
 )

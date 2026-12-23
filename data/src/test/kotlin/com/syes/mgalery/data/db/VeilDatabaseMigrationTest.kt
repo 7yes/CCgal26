@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -119,6 +120,34 @@ class VeilDatabaseMigrationTest {
             )
             dao.dropKeepingTags(listOf(1))
             assertEquals(listOf(1L), dao.carriedTags().map { it.tagId })
+        }
+    }
+
+    @Test
+    fun `version 5 migrates to 6 keeping pictures as images with no duration`() = runTest {
+        createDatabase(version = 5) {
+            execSQL(insertMedia(id = 1))
+            execSQL(insertMedia(id = 2))
+            execSQL("INSERT INTO favorites (mediaId, addedAt) VALUES (1, 0)")
+            execSQL("INSERT INTO tags (id, name, isPrivate, isBuiltIn) VALUES (1, 'Private', 1, 1)")
+            execSQL("INSERT INTO media_tags (mediaId, tagId) VALUES (2, 1)")
+        }
+
+        withLatest { db ->
+            val dao = db.mediaDao()
+            for (id in listOf(1L, 2L)) {
+                val row = dao.get(id)
+                assertEquals(MEDIA_TYPE_IMAGE, row?.mediaType)
+                assertNull(row?.durationMs)
+            }
+            assertTrue(dao.isFavorite(1))
+            assertEquals(
+                listOf(1L),
+                db.tagDao().tagsOf(2, includeRegular = true, includePrivate = true).first()
+                    .map { it.id },
+            )
+            dao.upsert(listOf(mediaEntity(3, mediaType = MEDIA_TYPE_VIDEO, durationMs = 4_000)))
+            assertEquals(4_000L, dao.get(3)?.durationMs)
         }
     }
 

@@ -5,9 +5,9 @@ import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
 import android.database.Cursor
-import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import com.syes.mgalery.domain.model.MediaType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.channels.awaitClose
@@ -15,6 +15,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 
+/**
+ * Reads pictures and videos through the Files collection (one query for both), but builds each
+ * row's URI from its typed collection (`Images.Media` / `Video.Media`): consent requests and Coil
+ * need those.
+ *
+ * Every column read here exists on the Files table for media rows. For videos, ORIENTATION may be
+ * null (read as 0) and WIDTH/HEIGHT are reported as MediaStore stores them (unrotated).
+ */
 class AndroidMediaStoreSource @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : MediaStoreSource {
@@ -67,22 +75,19 @@ class AndroidMediaStoreSource @Inject constructor(
         selectionArgs: Array<String>?,
         onBatch: suspend (List<MediaRow>) -> Unit,
     ) {
-        val collection = MediaStore.Images.Media.getContentUri(volume)
         val args = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-            if (selection != null) {
-                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
-            }
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, mediaSelection(selection))
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
         }
         val cursor =
-            resolver.query(collection, PROJECTION, args, null)
+            resolver.query(MediaStore.Files.getContentUri(volume), PROJECTION, args, null)
                 ?: error("MediaStore query failed for $volume")
         cursor.use {
             val columns = Columns(it)
             val batch = ArrayList<MediaRow>(BATCH_SIZE)
             while (it.moveToNext()) {
-                batch += columns.read(it, volume, collection)
+                batch += columns.read(it, volume)
                 if (batch.size == BATCH_SIZE) {
                     onBatch(batch.toList())
                     batch.clear()
@@ -95,10 +100,11 @@ class AndroidMediaStoreSource @Inject constructor(
     override fun ids(volume: String): Set<Long> {
         val args = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, mediaSelection(null))
         }
-        // Never treat "no cursor" as "no photos": that would delete the whole index.
+        // Never treat "no cursor" as "no media": that would delete the whole index.
         val cursor = resolver.query(
-            MediaStore.Images.Media.getContentUri(volume),
+            MediaStore.Files.getContentUri(volume),
             arrayOf(MediaStore.MediaColumns._ID),
             args,
             null,
@@ -113,7 +119,7 @@ class AndroidMediaStoreSource @Inject constructor(
             }
         }
         resolver.registerContentObserver(
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             true,
             observer,
         )
@@ -121,6 +127,10 @@ class AndroidMediaStoreSource @Inject constructor(
     }.conflate()
 
     private class Columns(cursor: Cursor) {
+        private val mediaType = cursor.getColumnIndexOrThrow(
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+        )
+        private val duration = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
         private val id = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
         private val name = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
         private val dateTaken = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
@@ -143,8 +153,14 @@ class AndroidMediaStoreSource @Inject constructor(
             MediaStore.MediaColumns.GENERATION_MODIFIED,
         )
 
-        fun read(cursor: Cursor, volume: String, collection: Uri): MediaRow {
+        fun read(cursor: Cursor, volume: String): MediaRow {
             val rowId = cursor.getLong(id)
+            val isVideo = cursor.getInt(mediaType) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+            val collection = if (isVideo) {
+                MediaStore.Video.Media.getContentUri(volume)
+            } else {
+                MediaStore.Images.Media.getContentUri(volume)
+            }
             return MediaRow(
                 id = rowId,
                 volumeName = volume,
@@ -163,6 +179,8 @@ class AndroidMediaStoreSource @Inject constructor(
                 isTrashed = cursor.getInt(isTrashed) == 1,
                 dateExpires = cursor.longOrNull(dateExpires),
                 generation = cursor.getLong(generation),
+                mediaType = if (isVideo) MediaType.Video else MediaType.Image,
+                durationMs = if (isVideo) cursor.longOrNull(duration)?.takeIf { it > 0 } else null,
             )
         }
 
@@ -189,6 +207,17 @@ class AndroidMediaStoreSource @Inject constructor(
             MediaStore.MediaColumns.IS_TRASHED,
             MediaStore.MediaColumns.DATE_EXPIRES,
             MediaStore.MediaColumns.GENERATION_MODIFIED,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.MediaColumns.DURATION,
         )
+
+        /** Pictures and videos only: the Files collection also holds audio, documents, etc. */
+        const val MEDIA_TYPE_FILTER =
+            "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN " +
+                "(${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, " +
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
+
+        fun mediaSelection(selection: String?): String =
+            if (selection == null) MEDIA_TYPE_FILTER else "($selection) AND $MEDIA_TYPE_FILTER"
     }
 }

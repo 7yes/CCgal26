@@ -7,7 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** One MediaStore image. Owned by the sync; files are never copied. */
+/** One MediaStore image or video. Owned by the sync; files are never copied. */
 @Entity(
     tableName = "media",
     indices = [
@@ -47,6 +47,11 @@ data class MediaEntity(
      */
     @ColumnInfo(defaultValue = "")
     val fingerprint: String,
+    /** [MEDIA_TYPE_IMAGE] or [MEDIA_TYPE_VIDEO]; rows indexed before videos are pictures. */
+    @ColumnInfo(defaultValue = "1")
+    val mediaType: Int = MEDIA_TYPE_IMAGE,
+    /** Playback length in millis; null for pictures and for videos whose length is unknown. */
+    val durationMs: Long? = null,
 )
 
 /** App-local favorites; separate so the sync never overwrites them. */

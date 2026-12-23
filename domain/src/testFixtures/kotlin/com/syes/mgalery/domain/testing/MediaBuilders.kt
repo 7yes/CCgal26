@@ -3,21 +3,33 @@ package com.syes.mgalery.domain.testing
 import com.syes.mgalery.domain.model.GeoPoint
 import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaType
 
-fun mediaItem(id: Long, takenAt: Long = id, bucketId: Long = 1, isFavorite: Boolean = false) =
-    MediaItem(
+fun mediaItem(
+    id: Long,
+    takenAt: Long = id,
+    bucketId: Long = 1,
+    isFavorite: Boolean = false,
+    type: MediaType = MediaType.Image,
+    durationMs: Long? = null,
+): MediaItem {
+    val video = type == MediaType.Video
+    return MediaItem(
         id = id,
-        uri = "content://media/external_primary/images/media/$id",
-        name = "IMG_$id.jpg",
+        uri = "content://media/external_primary/${if (video) "video" else "images"}/media/$id",
+        name = if (video) "VID_$id.mp4" else "IMG_$id.jpg",
         takenAt = takenAt,
         size = 1_000,
         width = 4_000,
         height = 3_000,
-        mimeType = "image/jpeg",
+        mimeType = if (video) "video/mp4" else "image/jpeg",
         bucketId = bucketId,
         bucketName = "Camera",
         isFavorite = isFavorite,
+        type = type,
+        durationMs = durationMs,
     )
+}
 
 fun mediaDetails(location: GeoPoint? = null) = MediaDetails(
     name = "IMG_1.jpg",

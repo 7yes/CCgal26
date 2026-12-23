@@ -2,6 +2,7 @@ package com.syes.mgalery.data.media
 
 import com.syes.mgalery.data.db.MediaEntity
 import com.syes.mgalery.data.db.MediaWithFavorite
+import com.syes.mgalery.data.db.toMediaType
 import com.syes.mgalery.domain.model.MediaItem
 
 internal fun MediaWithFavorite.toDomain(): MediaItem = media.toDomain(isFavorite, hasPrivateTags)
@@ -25,5 +26,7 @@ internal fun MediaEntity.toDomain(
         bucketName = bucketName,
         isFavorite = isFavorite,
         hasPrivateTags = hasPrivateTags,
+        type = mediaType.toMediaType(),
+        durationMs = durationMs,
     )
 }

@@ -2,6 +2,8 @@ package com.syes.mgalery.data.sync
 
 import com.syes.mgalery.data.db.CarriedTagEntity
 import com.syes.mgalery.data.db.FavoriteEntity
+import com.syes.mgalery.data.db.MEDIA_TYPE_IMAGE
+import com.syes.mgalery.data.db.MEDIA_TYPE_VIDEO
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TagEntity
 import com.syes.mgalery.data.db.TrashDao
@@ -12,6 +14,7 @@ import com.syes.mgalery.data.testing.InMemorySyncStateStore
 import com.syes.mgalery.data.testing.PRIMARY
 import com.syes.mgalery.data.testing.inMemoryDatabase
 import com.syes.mgalery.data.testing.mediaRow
+import com.syes.mgalery.data.testing.videoRow
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
 import kotlinx.coroutines.flow.first
@@ -89,6 +92,113 @@ class MediaSyncerTest {
 
         assertEquals(PRIMARY to null, source.scans.last())
     }
+
+    @Test
+    fun `incremental sync adds a video with its duration`() = runTest {
+        source.add(mediaRow(1, generation = 1))
+        syncer.sync()
+        source.add(videoRow(2, generation = 5, durationMs = 8_000))
+
+        syncer.sync()
+
+        assertEquals(PRIMARY to 1L, source.scans.last())
+        assertEquals(MEDIA_TYPE_VIDEO, dao.get(2)?.mediaType)
+        assertEquals(8_000L, dao.get(2)?.durationMs)
+        assertEquals(MEDIA_TYPE_IMAGE, dao.get(1)?.mediaType)
+        assertNull(dao.get(1)?.durationMs)
+    }
+
+    @Test
+    fun `a trashed video is mirrored as trashed`() = runTest {
+        source.add(videoRow(2, generation = 3))
+        syncer.sync()
+        source.add(videoRow(2, generation = 6, isTrashed = true))
+
+        syncer.sync()
+
+        assertEquals(true, dao.get(2)?.isTrashed)
+        assertEquals(MEDIA_TYPE_VIDEO, dao.get(2)?.mediaType)
+    }
+
+    @Test
+    fun `a deleted video disappears through the ID scan, images stay`() = runTest {
+        source.add(mediaRow(1, generation = 1), videoRow(2, generation = 2))
+        syncer.sync()
+        dao.addFavorite(FavoriteEntity(mediaId = 2, addedAt = 0))
+        source.remove(2)
+
+        syncer.sync()
+
+        assertNull(dao.get(2))
+        assertFalse(dao.isFavorite(2))
+        assertNotNull(dao.get(1))
+    }
+
+    @Test
+    fun `mixed images and videos are all indexed by ID`() = runTest {
+        source.add(
+            mediaRow(1, generation = 1),
+            videoRow(2, generation = 2),
+            mediaRow(3, generation = 3),
+        )
+        syncer.sync()
+        source.skippedInScan = setOf(2L)
+        source.add(videoRow(4, generation = 4))
+
+        syncer.sync()
+
+        assertEquals(setOf(1L, 2L, 3L, 4L), dao.idsIn(PRIMARY).toSet())
+        assertEquals(MEDIA_TYPE_VIDEO, dao.get(4)?.mediaType)
+    }
+
+    @Test
+    fun `the one-time rescan picks up videos on an image-only index and keeps app data`() =
+        runTest {
+            source.add(mediaRow(1, generation = 10), mediaRow(2, generation = 11))
+            syncer.sync()
+            dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
+            val regular = tag("Trip", isPrivate = false, mediaId = 1)
+            val secret = tag("Ana", isPrivate = true, mediaId = 2)
+            // An index built before videos: its cursor is current, but the old videos are older.
+            stateStore.state = stateStore.state.copy(indexVersion = LEGACY_INDEX_VERSION)
+            source.add(videoRow(3, generation = 2))
+
+            syncer.sync()
+
+            assertEquals(PRIMARY to null, source.scans.last())
+            assertEquals(MEDIA_TYPE_VIDEO, dao.get(3)?.mediaType)
+            assertNotNull(dao.get(1))
+            assertNotNull(dao.get(2))
+            assertTrue(dao.isFavorite(1))
+            assertEquals(setOf(regular), tagIdsOf(1))
+            assertEquals(setOf(secret), tagIdsOf(2))
+            assertEquals(INDEX_VERSION, stateStore.state.indexVersion)
+
+            syncer.sync()
+            assertEquals(PRIMARY to 11L, source.scans.last())
+        }
+
+    @Test
+    fun `a volume unmounted during the one-time rescan is fully scanned when it returns`() =
+        runTest {
+            source.mounted[CARD] = "s1"
+            source.add(
+                mediaRow(1, generation = 10),
+                mediaRow(2, generation = 11, volumeName = CARD),
+            )
+            syncer.sync()
+            stateStore.state = stateStore.state.copy(indexVersion = LEGACY_INDEX_VERSION)
+            source.add(videoRow(3, generation = 2, volumeName = CARD))
+            source.mounted.remove(CARD)
+            syncer.sync()
+            assertEquals(INDEX_VERSION, stateStore.state.indexVersion)
+            source.mounted[CARD] = "s1"
+
+            syncer.sync()
+
+            assertEquals(CARD to null, source.scans.last { it.first == CARD })
+            assertEquals(MEDIA_TYPE_VIDEO, dao.get(3)?.mediaType)
+        }
 
     @Test
     fun `partial access hides unselected rows but keeps them and their favorites`() = runTest {

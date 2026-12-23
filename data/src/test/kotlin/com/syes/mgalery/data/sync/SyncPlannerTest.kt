@@ -52,4 +52,18 @@ class SyncPlannerTest {
             SyncPlanner.plan(MediaAccess.FULL, MediaAccess.PARTIAL, cursor, "v1"),
         )
     }
+
+    @Test
+    fun `an index built before videos is full`() {
+        assertEquals(
+            ScanPlan.Full,
+            SyncPlanner.plan(
+                MediaAccess.FULL,
+                MediaAccess.FULL,
+                cursor,
+                "v1",
+                indexVersion = LEGACY_INDEX_VERSION,
+            ),
+        )
+    }
 }

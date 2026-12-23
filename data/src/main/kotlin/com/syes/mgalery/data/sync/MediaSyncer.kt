@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
  *   every row the scan didn't deliver when fingerprints are being compared.
  * - Deletes only what MediaStore no longer has under full access; rows outside a partial
  *   selection or on an unmounted volume are marked unavailable instead.
+ * - After an index schema change (`INDEX_VERSION`, e.g. videos) every volume gets one full scan
+ *   without comparing fingerprints: rows, favorites, tags and the trash log stay as they are.
  * - A volume that fails keeps its rows and gets no cursor (full scan next time); other volumes
  *   still sync. A volume that is only unmounted keeps its cursor.
  * - Keeps app data on the right picture: an indexed ID that comes back on another volume, or with
@@ -73,7 +75,13 @@ class MediaSyncer @Inject constructor(
             val cursors = buildMap {
                 for ((volume, version) in mounted) {
                     val cursor = previous.cursors[volume]
-                    val plan = SyncPlanner.plan(access, previous.access, cursor, version)
+                    val plan = SyncPlanner.plan(
+                        access,
+                        previous.access,
+                        cursor,
+                        version,
+                        previous.indexVersion,
+                    )
                     val verify = !previous.vouchesFor(volume, version)
                     val trustAvailable = previous.trustsAvailableRows(volume, version)
                     try {
@@ -93,8 +101,14 @@ class MediaSyncer @Inject constructor(
             }
             trashDao.pruneStale()
             // A volume that is only unmounted keeps its cursor: back with the same version, its IDs
-            // are still vouched for (no fingerprint check, trash log kept).
-            val unmounted = previous.cursors.filterKeys { it !in mounted }
+            // are still vouched for (no fingerprint check, trash log kept). Not after an index
+            // schema change: the state is stamped with the current version, so a cursor made under
+            // the old one would plan Incremental and skip what that version never indexed.
+            val unmounted = if (previous.indexVersion == INDEX_VERSION) {
+                previous.cursors.filterKeys { it !in mounted }
+            } else {
+                emptyMap()
+            }
             stateStore.write(SyncState(access, unmounted + cursors))
         }
     }

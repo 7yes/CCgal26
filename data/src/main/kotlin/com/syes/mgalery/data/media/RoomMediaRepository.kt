@@ -8,6 +8,7 @@ import androidx.paging.PagingSource
 import androidx.paging.map
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.MediaWithFavorite
+import com.syes.mgalery.data.db.toColumn
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.MediaSyncer
 import com.syes.mgalery.domain.model.Album
@@ -15,6 +16,7 @@ import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.repository.MediaRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +40,7 @@ class RoomMediaRepository @Inject constructor(
         filter: MediaFilter,
         revealed: Set<Long>,
         startAt: Int,
+        type: MediaTypeFilter,
     ): Flow<PagingData<MediaItem>> = Pager(
         config = PagingConfig(
             pageSize = PAGE_SIZE,
@@ -45,7 +48,7 @@ class RoomMediaRepository @Inject constructor(
             jumpThreshold = PAGE_SIZE * 3,
         ),
         initialKey = startAt,
-        pagingSourceFactory = { pagingSource(filter, revealed.toList()) },
+        pagingSourceFactory = { pagingSource(filter, revealed.toList(), type.toColumn()) },
     ).flow.map { page -> page.map { it.toDomain() } }
 
     override fun albums(revealed: Set<Long>): Flow<Albums> {
@@ -75,31 +78,46 @@ class RoomMediaRepository @Inject constructor(
         }.distinctUntilChanged()
     }
 
-    override suspend fun positionOf(filter: MediaFilter, mediaId: Long, revealed: Set<Long>): Int? {
+    override suspend fun positionOf(
+        filter: MediaFilter,
+        mediaId: Long,
+        revealed: Set<Long>,
+        type: MediaTypeFilter,
+    ): Int? {
         val item = dao.get(mediaId)?.takeIf { !it.isTrashed && it.isAvailable } ?: return null
         val ids = revealed.toList()
+        val mediaType = type.toColumn()
         return when (filter) {
             // Veil Keys browses inclusively: the strict rule doesn't apply.
             is MediaFilter.Private ->
-                if (dao.matchesPrivate(mediaId, filter.tagId)) {
-                    dao.countBeforePrivate(filter.tagId, item.sortKey, item.id)
+                if (dao.matchesPrivate(mediaId, filter.tagId, mediaType)) {
+                    dao.countBeforePrivate(filter.tagId, item.sortKey, item.id, mediaType)
                 } else {
                     null
                 }
 
             is MediaFilter.Tagged -> {
                 val tagIds = filter.tagIds.toList()
-                if (tagIds.isEmpty() || !dao.matchesTags(mediaId, tagIds, tagIds.size, ids)) {
+                if (tagIds.isEmpty() ||
+                    !dao.matchesTags(mediaId, tagIds, tagIds.size, ids, mediaType)
+                ) {
                     null
                 } else {
-                    dao.countBeforeTagged(tagIds, tagIds.size, item.sortKey, item.id, ids)
+                    dao.countBeforeTagged(
+                        tagIds,
+                        tagIds.size,
+                        item.sortKey,
+                        item.id,
+                        ids,
+                        mediaType,
+                    )
                 }
             }
 
             else -> {
                 val query = filter.toQuery()
                 when {
-                    !dao.isVisible(mediaId, ids) -> null
+                    !dao.isVisible(mediaId, ids, mediaType) -> null
 
                     query.bucketId != null && item.bucketId != query.bucketId -> null
 
@@ -111,6 +129,7 @@ class RoomMediaRepository @Inject constructor(
                         item.sortKey,
                         item.id,
                         ids,
+                        mediaType,
                     )
                 }
             }
@@ -151,13 +170,16 @@ class RoomMediaRepository @Inject constructor(
     private fun pagingSource(
         filter: MediaFilter,
         revealedIds: List<Long>,
+        mediaType: Int?,
     ): PagingSource<Int, MediaWithFavorite> = when (filter) {
-        is MediaFilter.Private -> dao.pagedPrivate(filter.tagId)
+        is MediaFilter.Private -> dao.pagedPrivate(filter.tagId, mediaType)
 
         is MediaFilter.Tagged ->
-            filter.tagIds.toList().let { dao.pagedTagged(it, it.size, revealedIds) }
+            filter.tagIds.toList().let { dao.pagedTagged(it, it.size, revealedIds, mediaType) }
 
-        else -> filter.toQuery().let { dao.paged(it.bucketId, it.favoritesOnly, revealedIds) }
+        else -> filter.toQuery().let {
+            dao.paged(it.bucketId, it.favoritesOnly, revealedIds, mediaType)
+        }
     }
 
     private data class Query(val bucketId: Long?, val favoritesOnly: Boolean)

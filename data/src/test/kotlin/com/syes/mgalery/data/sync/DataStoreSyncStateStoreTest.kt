@@ -74,6 +74,20 @@ class DataStoreSyncStateStoreTest {
         assertEquals(false, store.read().fromLegacy)
     }
 
+    @Test
+    fun `an index stored before videos reads as the legacy index version`() = runTest {
+        val dataStore = dataStore()
+        val store = DataStoreSyncStateStore(dataStore)
+        dataStore.edit {
+            it[stringSetPreferencesKey("sync_cursors_v2")] =
+                setOf("external_primary|v1|12|1")
+        }
+        assertEquals(LEGACY_INDEX_VERSION, store.read().indexVersion)
+
+        store.write(store.read().copy(indexVersion = INDEX_VERSION))
+        assertEquals(INDEX_VERSION, store.read().indexVersion)
+    }
+
     private fun TestScope.dataStore(): DataStore<Preferences> = PreferenceDataStoreFactory.create(
         scope = backgroundScope,
         produceFile = { File(tmp.root, "sync.preferences_pb") },

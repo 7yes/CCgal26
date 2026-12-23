@@ -5,6 +5,7 @@ import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import javax.inject.Inject
@@ -24,12 +25,15 @@ class ObservePagedMedia @Inject constructor(
     private val revealedTags: ObserveRevealedTags,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
-    operator fun invoke(filter: MediaFilter, startAt: Int = 0): Flow<PagingData<MediaItem>> =
-        if (filter is MediaFilter.Private) {
-            repository.pagedMedia(filter, startAt = startAt)
-        } else {
-            revealedTags().flatMapLatest { repository.pagedMedia(filter, it, startAt) }
-        }
+    operator fun invoke(
+        filter: MediaFilter,
+        startAt: Int = 0,
+        type: MediaTypeFilter = MediaTypeFilter.All,
+    ): Flow<PagingData<MediaItem>> = if (filter is MediaFilter.Private) {
+        repository.pagedMedia(filter, startAt = startAt, type = type)
+    } else {
+        revealedTags().flatMapLatest { repository.pagedMedia(filter, it, startAt, type) }
+    }
 }
 
 class ObservePrivateMedia @Inject constructor(private val repository: MediaRepository) {
@@ -74,8 +78,11 @@ class GetMediaPosition @Inject constructor(
     private val repository: MediaRepository,
     private val revealedTags: ObserveRevealedTags,
 ) {
-    suspend operator fun invoke(filter: MediaFilter, mediaId: Long): Int? =
-        repository.positionOf(filter, mediaId, revealedTags.current())
+    suspend operator fun invoke(
+        filter: MediaFilter,
+        mediaId: Long,
+        type: MediaTypeFilter = MediaTypeFilter.All,
+    ): Int? = repository.positionOf(filter, mediaId, revealedTags.current(), type)
 }
 
 class GetMediaDetails @Inject constructor(private val repository: MediaRepository) {

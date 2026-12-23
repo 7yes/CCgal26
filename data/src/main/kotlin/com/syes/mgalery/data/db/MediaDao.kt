@@ -25,6 +25,9 @@ private const val FILTER =
     "(:bucketId IS NULL OR m.bucketId = :bucketId) " +
         "AND (:favoritesOnly = 0 OR f.mediaId IS NOT NULL)"
 
+// Every grid query narrows by type: `:mediaType` null keeps pictures and videos (see toColumn).
+private const val TYPE_MATCH = "(:mediaType IS NULL OR m.mediaType = :mediaType)"
+
 // AND search (spec §5.2): pictures carrying every one of the :tagCount distinct IDs in :tagIds.
 private const val HAS_ALL_TAGS =
     "m.id IN (SELECT mediaId FROM media_tags WHERE tagId IN (:tagIds) " +
@@ -37,72 +40,96 @@ private const val HAS_ALL_TAGS =
 @Dao
 interface MediaDao {
 
-    @Query("SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER $NEWEST_FIRST")
+    @Query(
+        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER AND $TYPE_MATCH $NEWEST_FIRST",
+    )
     fun paged(
         bucketId: Long?,
         favoritesOnly: Boolean,
         revealedIds: List<Long>,
+        mediaType: Int? = null,
     ): PagingSource<Int, MediaWithFavorite>
 
     /** Number of visible items ordered before (sortKey, id) — the item's index in [paged]. */
-    @Query("SELECT COUNT(*) $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER AND $BEFORE")
+    @Query(
+        "SELECT COUNT(*) $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER AND $TYPE_MATCH AND $BEFORE",
+    )
     suspend fun countBefore(
         bucketId: Long?,
         favoritesOnly: Boolean,
         sortKey: Long,
         id: Long,
         revealedIds: List<Long>,
+        mediaType: Int? = null,
     ): Int
 
     /** Tag search, newest first: the same order as every grid. */
     @Query(
-        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $HAS_ALL_TAGS $NEWEST_FIRST",
+        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $HAS_ALL_TAGS " +
+            "AND $TYPE_MATCH $NEWEST_FIRST",
     )
     fun pagedTagged(
         tagIds: List<Long>,
         tagCount: Int,
         revealedIds: List<Long>,
+        mediaType: Int? = null,
     ): PagingSource<Int, MediaWithFavorite>
 
     /** Number of matches ordered before (sortKey, id) — the item's index in [pagedTagged]. */
-    @Query("SELECT COUNT(*) FROM media m WHERE $VISIBLE AND $HAS_ALL_TAGS AND $BEFORE")
+    @Query(
+        "SELECT COUNT(*) FROM media m WHERE $VISIBLE AND $HAS_ALL_TAGS AND $TYPE_MATCH " +
+            "AND $BEFORE",
+    )
     suspend fun countBeforeTagged(
         tagIds: List<Long>,
         tagCount: Int,
         sortKey: Long,
         id: Long,
         revealedIds: List<Long>,
+        mediaType: Int? = null,
     ): Int
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $VISIBLE " +
-            "AND $HAS_ALL_TAGS)",
+            "AND $HAS_ALL_TAGS AND $TYPE_MATCH)",
     )
     suspend fun matchesTags(
         mediaId: Long,
         tagIds: List<Long>,
         tagCount: Int,
         revealedIds: List<Long>,
+        mediaType: Int? = null,
     ): Boolean
 
-    @Query("SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $VISIBLE)")
-    suspend fun isVisible(mediaId: Long, revealedIds: List<Long>): Boolean
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $VISIBLE " +
+            "AND $TYPE_MATCH)",
+    )
+    suspend fun isVisible(mediaId: Long, revealedIds: List<Long>, mediaType: Int? = null): Boolean
 
     /** Veil Keys' Browse private (spec §3.5): inclusive, newest first. */
     @Query(
-        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $SHOWN AND $PRIVATE_MATCH $NEWEST_FIRST",
+        "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $SHOWN AND $PRIVATE_MATCH " +
+            "AND $TYPE_MATCH $NEWEST_FIRST",
     )
-    fun pagedPrivate(tagId: Long?): PagingSource<Int, MediaWithFavorite>
+    fun pagedPrivate(tagId: Long?, mediaType: Int? = null): PagingSource<Int, MediaWithFavorite>
 
     /** The item's index in [pagedPrivate]. */
-    @Query("SELECT COUNT(*) FROM media m WHERE $SHOWN AND $PRIVATE_MATCH AND $BEFORE")
-    suspend fun countBeforePrivate(tagId: Long?, sortKey: Long, id: Long): Int
+    @Query(
+        "SELECT COUNT(*) FROM media m WHERE $SHOWN AND $PRIVATE_MATCH AND $TYPE_MATCH AND $BEFORE",
+    )
+    suspend fun countBeforePrivate(
+        tagId: Long?,
+        sortKey: Long,
+        id: Long,
+        mediaType: Int? = null,
+    ): Int
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM media m WHERE m.id = :mediaId AND $SHOWN " +
-            "AND $PRIVATE_MATCH)",
+            "AND $PRIVATE_MATCH AND $TYPE_MATCH)",
     )
-    suspend fun matchesPrivate(mediaId: Long, tagId: Long?): Boolean
+    suspend fun matchesPrivate(mediaId: Long, tagId: Long?, mediaType: Int? = null): Boolean
 
     @Query("SELECT * FROM media WHERE id = :id")
     suspend fun get(id: Long): MediaEntity?

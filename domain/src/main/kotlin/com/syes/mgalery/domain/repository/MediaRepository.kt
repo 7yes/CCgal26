@@ -5,6 +5,7 @@ import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.MediaDetails
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -14,22 +15,25 @@ import kotlinx.coroutines.flow.Flow
 interface MediaRepository {
     /**
      * Visible pictures for [filter], newest first; the first page is loaded around index [startAt].
-     * [MediaFilter.Private] is inclusive and ignores [revealed] (spec §3.5).
+     * [MediaFilter.Private] is inclusive and ignores [revealed] (spec §3.5). [type] narrows the
+     * result to pictures or videos.
      */
     fun pagedMedia(
         filter: MediaFilter,
         revealed: Set<Long> = emptySet(),
         startAt: Int = 0,
+        type: MediaTypeFilter = MediaTypeFilter.All,
     ): Flow<PagingData<MediaItem>>
 
     /** Counts and covers use visible pictures only. */
     fun albums(revealed: Set<Long> = emptySet()): Flow<Albums>
 
-    /** Index of [mediaId] in [filter]'s order, or null when it is no longer visible there. */
+    /** Index of [mediaId] in [filter]'s order (narrowed by [type]), or null when it is no longer visible there. */
     suspend fun positionOf(
         filter: MediaFilter,
         mediaId: Long,
         revealed: Set<Long> = emptySet(),
+        type: MediaTypeFilter = MediaTypeFilter.All,
     ): Int?
 
     suspend fun details(mediaId: Long): MediaDetails?

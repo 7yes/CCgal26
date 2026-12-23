@@ -38,7 +38,8 @@ class PendingIntentSilentSender @Inject constructor(
         val resolver = context.contentResolver
         // Registered before sending, so the change can't slip past.
         resolver.registerContentObserver(
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            // The Files collection covers images and videos, whichever the request touches.
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             true,
             observer,
         )
