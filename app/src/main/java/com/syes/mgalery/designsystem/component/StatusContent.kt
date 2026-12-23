@@ -99,7 +99,11 @@ fun NoAccessContent(
 
 /** "Veil can only see some photos · Allow all" (spec §5.6). */
 @Composable
-fun PartialAccessBanner(onAllowAll: () -> Unit, modifier: Modifier = Modifier) {
+fun PartialAccessBanner(
+    onAllowAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    permanentlyDenied: Boolean = false,
+) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = modifier.fillMaxWidth(),
@@ -113,7 +117,12 @@ fun PartialAccessBanner(onAllowAll: () -> Unit, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onAllowAll) { Text(stringResource(R.string.access_allow_all)) }
+            val action = if (permanentlyDenied) {
+                R.string.action_open_settings
+            } else {
+                R.string.access_allow_all
+            }
+            TextButton(onClick = onAllowAll) { Text(stringResource(action)) }
         }
     }
 }

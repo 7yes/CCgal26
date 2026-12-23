@@ -8,12 +8,14 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.crossfade
+import coil3.video.VideoFrameDecoder
 import com.syes.mgalery.core.image.MediaThumbnailFetcher
 import com.syes.mgalery.core.image.MediaThumbnailKeyer
 import com.syes.mgalery.core.sync.MediaSyncObserver
 import com.syes.mgalery.core.trash.AutoEmptyCoordinator
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 
 @HiltAndroidApp
 class VeilApp :
@@ -47,10 +49,17 @@ class VeilApp :
             .components {
                 add(MediaThumbnailKeyer())
                 add(MediaThumbnailFetcher.Factory())
+                add(VideoFrameDecoder.Factory())
             }
+            // Frame extraction is heavy; at most two run at once so scrolling a video-heavy grid stays smooth.
+            .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(VIDEO_DECODE_PARALLELISM))
             // Private photos must never be copied into the app's cache dir (spec 3.4);
             // thumbnails come from MediaStore and the memory cache.
             .diskCache(null)
             .crossfade(true)
             .build()
+
+    private companion object {
+        const val VIDEO_DECODE_PARALLELISM = 2
+    }
 }

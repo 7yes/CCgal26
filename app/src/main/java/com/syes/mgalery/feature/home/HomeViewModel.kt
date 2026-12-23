@@ -129,14 +129,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** The dialog or "Select photos" picker may change the selection without changing the level. */
+    /**
+     * The dialog or "Select photos" picker may change the selection without changing the level.
+     * [permanentlyDenied] also covers a PARTIAL grant whose missing media permission is blocked
+     * (the banner then opens settings); with FULL access nothing is blocked.
+     */
     private fun onPermissionResult(permanentlyDenied: Boolean) {
         val access = getMediaAccess()
         reduce {
             copy(
                 access = access,
-                permanentlyDenied =
-                    permanentlyDenied && access == MediaAccess.NONE,
+                permanentlyDenied = permanentlyDenied && access != MediaAccess.FULL,
             )
         }
         if (access != MediaAccess.NONE) viewModelScope.launch { syncMedia() }

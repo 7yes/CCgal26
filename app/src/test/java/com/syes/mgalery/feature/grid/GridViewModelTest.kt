@@ -9,6 +9,8 @@ import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaType
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeLockRepository
@@ -91,11 +93,53 @@ class GridViewModelTest {
     }
 
     @Test
+    fun `the type filter defaults to All and lists both types`() = runTest {
+        media.items.value = listOf(mediaItem(1), mediaItem(2, type = MediaType.Video))
+        val viewModel = viewModel()
+        assertEquals(MediaTypeFilter.All, viewModel.state.value.type)
+        assertEquals(setOf(1L, 2L), viewModel.photos.firstSnapshot().photoIds().toSet())
+    }
+
+    @Test
+    fun `choosing Videos lists only videos and Photos only pictures`() = runTest {
+        media.items.value = listOf(
+            mediaItem(1),
+            mediaItem(2, type = MediaType.Video),
+            mediaItem(3),
+        )
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.TypeSelected(MediaTypeFilter.Videos))
+        assertEquals(MediaTypeFilter.Videos, viewModel.state.value.type)
+        assertEquals(listOf(2L), viewModel.photos.firstSnapshot().photoIds())
+
+        viewModel.onIntent(Intent.TypeSelected(MediaTypeFilter.Photos))
+        assertEquals(setOf(1L, 3L), viewModel.photos.firstSnapshot().photoIds().toSet())
+    }
+
+    @Test
+    fun `changing the type ends the selection`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L)))
+        viewModel.onIntent(Intent.TypeSelected(MediaTypeFilter.Videos))
+        assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
+    @Test
+    fun `the viewer opens on the chosen type`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.TypeSelected(MediaTypeFilter.Videos))
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.PhotoClicked(42))
+            assertEquals(Effect.OpenViewer(42, MediaTypeFilter.Videos), awaitItem())
+        }
+    }
+
+    @Test
     fun `photo click opens the viewer`() = runTest {
         val viewModel = viewModel()
         viewModel.effects.test {
             viewModel.onIntent(Intent.PhotoClicked(42))
-            assertEquals(Effect.OpenViewer(42), awaitItem())
+            assertEquals(Effect.OpenViewer(42, MediaTypeFilter.All), awaitItem())
         }
     }
 

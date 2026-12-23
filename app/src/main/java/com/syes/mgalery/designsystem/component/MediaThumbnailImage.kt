@@ -18,9 +18,18 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.size.Size
+import coil3.video.videoFrameMicros
 import com.syes.mgalery.core.image.MediaThumbnail
+import com.syes.mgalery.core.image.VIDEO_FRAME_MICROS
+import com.syes.mgalery.core.image.VIDEO_THUMBNAIL_PX
+import com.syes.mgalery.core.image.isVideoUri
 
-/** Square-cropped MediaStore thumbnail; a broken-image icon replaces pictures that can't be decoded. */
+/**
+ * Square-cropped thumbnail; a broken-image icon replaces media that can't be decoded. Photos come
+ * from MediaStore's cached thumbnails; videos (told apart by URI, see [isVideoUri]) are decoded by
+ * Coil's video decoder at a frame ~1 s in.
+ */
 @Composable
 fun MediaThumbnailImage(
     uri: String,
@@ -30,10 +39,15 @@ fun MediaThumbnailImage(
 ) {
     val context = LocalPlatformContext.current
     val model = remember(uri, memoryCacheKey) {
-        ImageRequest.Builder(context)
-            .data(MediaThumbnail(uri))
-            .memoryCacheKey(memoryCacheKey)
-            .build()
+        val builder = ImageRequest.Builder(context).memoryCacheKey(memoryCacheKey)
+        if (isVideoUri(uri)) {
+            builder.data(uri)
+                .size(Size(VIDEO_THUMBNAIL_PX, VIDEO_THUMBNAIL_PX))
+                .videoFrameMicros(VIDEO_FRAME_MICROS)
+        } else {
+            builder.data(MediaThumbnail(uri))
+        }
+        builder.build()
     }
     var failed by remember(uri) { mutableStateOf(false) }
     Box(

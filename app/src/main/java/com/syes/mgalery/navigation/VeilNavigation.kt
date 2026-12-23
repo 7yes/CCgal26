@@ -81,8 +81,12 @@ fun VeilNavigation(onboardingDone: Boolean, messages: Flow<AppMessage>) {
                         entry<HomeKey> {
                             val guard = rememberNavigationGuard(backStack, HomeKey)
                             HomeRoute(
-                                onOpenPhoto = { mediaId ->
-                                    guard { backStack.push(ViewerKey(AlbumRef.All, mediaId)) }
+                                onOpenPhoto = { mediaId, type ->
+                                    guard {
+                                        backStack.push(
+                                            ViewerKey(AlbumRef.All, mediaId, type.toRef()),
+                                        )
+                                    }
                                 },
                                 onOpenAlbum = { album ->
                                     guard { backStack.push(AlbumKey(album.toRef())) }
@@ -104,8 +108,10 @@ fun VeilNavigation(onboardingDone: Boolean, messages: Flow<AppMessage>) {
                             GridRoute(
                                 filter = key.album.toFilter(),
                                 title = key.album.title(),
-                                onOpenViewer = { mediaId ->
-                                    guard { backStack.push(ViewerKey(key.album, mediaId)) }
+                                onOpenViewer = { mediaId, type ->
+                                    guard {
+                                        backStack.push(ViewerKey(key.album, mediaId, type.toRef()))
+                                    }
                                 },
                                 onOpenTagPicker = { mediaIds ->
                                     guard { backStack.push(TagPickerKey(mediaIds)) }
@@ -120,6 +126,7 @@ fun VeilNavigation(onboardingDone: Boolean, messages: Flow<AppMessage>) {
                             ViewerRoute(
                                 filter = key.album.toFilter(),
                                 mediaId = key.mediaId,
+                                type = key.type.toFilter(),
                                 onBack = { backStack.popThrough(key) },
                                 onOpenDetails = { mediaId ->
                                     guard { backStack.push(DetailsKey(mediaId)) }

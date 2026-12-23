@@ -43,6 +43,7 @@ import com.syes.mgalery.designsystem.component.PartialAccessBanner
 import com.syes.mgalery.domain.model.Album
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.feature.albums.AlbumsRoute
 import com.syes.mgalery.feature.grid.GridRoute
 import com.syes.mgalery.feature.home.HomeContract.Effect
@@ -58,7 +59,7 @@ private enum class Tab(val icon: ImageVector, @StringRes val label: Int) {
 
 @Composable
 fun HomeRoute(
-    onOpenPhoto: (Long) -> Unit,
+    onOpenPhoto: (Long, MediaTypeFilter) -> Unit,
     onOpenAlbum: (Album) -> Unit,
     onOpenTagPicker: (List<Long>) -> Unit,
     onOpenSearchResult: (tagIds: List<Long>, mediaId: Long) -> Unit,
@@ -104,7 +105,7 @@ fun HomeRoute(
 fun HomeScreen(
     state: State,
     onIntent: (Intent) -> Unit,
-    onOpenPhoto: (Long) -> Unit,
+    onOpenPhoto: (Long, MediaTypeFilter) -> Unit,
     onOpenAlbum: (Album) -> Unit,
     onOpenTagPicker: (List<Long>) -> Unit,
     onOpenSearchResult: (tagIds: List<Long>, mediaId: Long) -> Unit,
@@ -151,6 +152,7 @@ fun HomeScreen(
                         if (access == MediaAccess.PARTIAL) {
                             PartialAccessBanner(
                                 onAllowAll = { onIntent(Intent.GrantAccessClicked) },
+                                permanentlyDenied = state.permanentlyDenied,
                             )
                         }
                     }

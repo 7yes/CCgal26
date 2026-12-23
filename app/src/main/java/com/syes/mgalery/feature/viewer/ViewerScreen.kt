@@ -78,6 +78,7 @@ import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
 import com.syes.mgalery.feature.viewer.ViewerContract.State
@@ -96,8 +97,10 @@ fun ViewerRoute(
     onOpenDetails: (Long) -> Unit,
     onOpenTags: (Long) -> Unit,
     onCurrentMediaChanged: (Long?) -> Unit,
-    viewModel: ViewerViewModel =
-        hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> { it.create(filter, mediaId) },
+    type: MediaTypeFilter = MediaTypeFilter.All,
+    viewModel: ViewerViewModel = hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> {
+        it.create(filter, mediaId, type)
+    },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos = viewModel.photos.collectAsLazyPagingItems()

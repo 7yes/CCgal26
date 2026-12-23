@@ -6,6 +6,7 @@ import androidx.navigation3.runtime.NavKey
 import com.syes.mgalery.R
 import com.syes.mgalery.domain.model.Album
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -27,7 +28,12 @@ data object TagsKey : NavKey
 data class AlbumKey(val album: AlbumRef) : NavKey
 
 @Serializable
-data class ViewerKey(val album: AlbumRef, val mediaId: Long) : NavKey
+data class ViewerKey(
+    val album: AlbumRef,
+    val mediaId: Long,
+    /** The grid's type chip, so the viewer pages through the same list (default: no narrowing). */
+    val type: MediaTypeRef = MediaTypeRef.All,
+) : NavKey
 
 @Serializable
 data class DetailsKey(val mediaId: Long) : NavKey
@@ -39,6 +45,22 @@ data class TagPickerKey(val mediaIds: List<Long>) : NavKey
 /** The Tag picker sheet over the viewer (its own key: light status-bar icons over black). */
 @Serializable
 data class ViewerTagsKey(val mediaId: Long) : NavKey
+
+/** Serializable mirror of the domain [MediaTypeFilter] for keys. */
+@Serializable
+enum class MediaTypeRef { All, Photos, Videos }
+
+fun MediaTypeRef.toFilter(): MediaTypeFilter = when (this) {
+    MediaTypeRef.All -> MediaTypeFilter.All
+    MediaTypeRef.Photos -> MediaTypeFilter.Photos
+    MediaTypeRef.Videos -> MediaTypeFilter.Videos
+}
+
+fun MediaTypeFilter.toRef(): MediaTypeRef = when (this) {
+    MediaTypeFilter.All -> MediaTypeRef.All
+    MediaTypeFilter.Photos -> MediaTypeRef.Photos
+    MediaTypeFilter.Videos -> MediaTypeRef.Videos
+}
 
 /** Serializable album reference for keys; the domain [MediaFilter] stays free of serialization. */
 @Serializable

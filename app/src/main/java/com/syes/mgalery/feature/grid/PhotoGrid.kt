@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +65,7 @@ import com.syes.mgalery.designsystem.component.MediaThumbnailImage
 import com.syes.mgalery.designsystem.component.ShimmerBox
 import com.syes.mgalery.designsystem.component.rememberShimmerAlpha
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaType
 import com.syes.mgalery.domain.policy.GridColumns
 import com.syes.mgalery.domain.policy.TimelineGroup
 import java.time.format.DateTimeFormatter
@@ -251,6 +256,9 @@ private fun PhotoCell(
         if (photo.hasPrivateTags) {
             PrivateBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
+        if (photo.type == MediaType.Video) {
+            VideoBadge(photo.durationMs, Modifier.align(Alignment.BottomStart).padding(6.dp))
+        }
     }
 }
 
@@ -292,6 +300,38 @@ private fun PrivateBadge(modifier: Modifier = Modifier) {
             .background(Color.Black.copy(alpha = 0.35f), CircleShape)
             .padding(3.dp),
     )
+}
+
+/** A play glyph and the duration (just the glyph without one) on a scrim that reads on any photo. */
+@Composable
+private fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
+    val description = if (durationMs == null) {
+        stringResource(R.string.video_badge)
+    } else {
+        stringResource(R.string.video_badge_duration, formatDuration(durationMs))
+    }
+    Row(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .clearAndSetSemantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(16.dp),
+        )
+        if (durationMs != null) {
+            Text(
+                text = formatDuration(durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                modifier = Modifier.padding(start = 2.dp, end = 4.dp),
+            )
+        }
+    }
 }
 
 @Composable

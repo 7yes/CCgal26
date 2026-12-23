@@ -25,9 +25,11 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -57,7 +59,11 @@ class GridViewModel @AssistedInject constructor(
      */
     private var clearSelectionOnApproval = false
 
-    val photos: Flow<PagingData<TimelineItem>> = observePagedMedia(filter)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val photos: Flow<PagingData<TimelineItem>> = state
+        .map { it.type }
+        .distinctUntilChanged()
+        .flatMapLatest { type -> observePagedMedia(filter, type = type) }
         .map { page ->
             val today = LocalDate.now(clock)
             headersDate = today
@@ -86,11 +92,14 @@ class GridViewModel @AssistedInject constructor(
         when (intent) {
             is Intent.ColumnsChanged -> viewModelScope.launch { setGridColumns(intent.columns) }
 
+            // Selected photos of another type would vanish from the grid, so the selection ends.
+            is Intent.TypeSelected -> reduce { copy(type = intent.type, selection = emptySet()) }
+
             is Intent.PhotoClicked ->
                 if (currentState.selecting) {
                     reduce { copy(selection = selection.toggled(intent.mediaId)) }
                 } else {
-                    emit(Effect.OpenViewer(intent.mediaId))
+                    emit(Effect.OpenViewer(intent.mediaId, currentState.type))
                 }
 
             is Intent.SelectionChanged -> reduce { copy(selection = intent.mediaIds) }

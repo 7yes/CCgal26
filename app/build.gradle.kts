@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.coil.compose)
+    implementation(libs.coil.video)
     implementation(libs.telephoto.zoomable.image.coil3)
 
     testImplementation(libs.junit)

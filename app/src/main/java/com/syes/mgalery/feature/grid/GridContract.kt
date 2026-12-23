@@ -5,6 +5,7 @@ import com.syes.mgalery.core.mvi.UiIntent
 import com.syes.mgalery.core.mvi.UiState
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.policy.GridColumns
 
 object GridContract {
@@ -12,12 +13,17 @@ object GridContract {
         val columns: Int = GridColumns.DEFAULT,
         /** Selected media IDs; selection mode is on while it isn't empty. */
         val selection: Set<Long> = emptySet(),
+        /** The All / Photos / Videos chip; kept in memory only (not persisted). */
+        val type: MediaTypeFilter = MediaTypeFilter.All,
     ) : UiState {
         val selecting: Boolean get() = selection.isNotEmpty()
     }
 
     sealed interface Intent : UiIntent {
         data class ColumnsChanged(val columns: Int) : Intent
+
+        /** A type chip was picked; the grid re-queries and any selection ends. */
+        data class TypeSelected(val type: MediaTypeFilter) : Intent
 
         /** Opens the photo, or toggles it while selecting. */
         data class PhotoClicked(val mediaId: Long) : Intent
@@ -39,7 +45,8 @@ object GridContract {
     }
 
     sealed interface Effect : UiEffect {
-        data class OpenViewer(val mediaId: Long) : Effect
+        /** The viewer pages through the same list the grid shows, so it gets the [type] too. */
+        data class OpenViewer(val mediaId: Long, val type: MediaTypeFilter) : Effect
 
         /** The day changed since the date headers were built (Today / Yesterday are stale). */
         data object RefreshPhotos : Effect

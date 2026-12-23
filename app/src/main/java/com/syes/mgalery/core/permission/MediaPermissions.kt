@@ -21,13 +21,28 @@ private val MEDIA_PERMISSIONS = arrayOf(
     Manifest.permission.ACCESS_MEDIA_LOCATION,
 )
 
+/**
+ * A single missing images/videos permission is permanently blocked only when it was already
+ * denied before this ask (rationale showed) and the rationale is gone now (second denial).
+ * A mere dismissal of a fresh permission leaves the rationale unchanged and is not blocked.
+ */
+internal fun isPartialBlocked(
+    askedBefore: Boolean,
+    rationaleBeforeForMissing: Boolean,
+    rationaleNowForMissing: Boolean,
+    missingCount: Int,
+    userSelectedGranted: Boolean,
+): Boolean = askedBefore && missingCount == 1 && !userSelectedGranted &&
+    rationaleBeforeForMissing && !rationaleNowForMissing
+
 private const val PERMISSION_HISTORY_PREFS = "veil_permission_history"
 private const val KEY_PHOTOS_ASKED = "photos_asked"
 
 /**
  * Returns a function that shows the photo and video permission dialog. [onResult] gets
  * `permanentlyDenied = true` only when nothing was granted and Android will not show the dialog
- * again, so the UI must open app settings. A cancelled request (empty result) never calls
+ * again, so the UI must open app settings (also when only the images or only the videos
+ * permission was granted and the other is blocked). A cancelled request (empty result) never calls
  * [onResult], and a first-time denial or first dismissal is never permanent. Whether Veil has ever
  * received an answer is persisted (excluded from backups), because on API 35+ a blocked request
  * still launches the permission activity, so the host pausing says nothing about a dialog being
@@ -43,6 +58,8 @@ fun rememberMediaPermissionLauncher(onResult: (permanentlyDenied: Boolean) -> Un
     val currentOnResult by rememberUpdatedState(onResult)
     val inFlight = rememberSaveable { mutableStateOf(false) }
     val rationaleBefore = rememberSaveable { mutableStateOf(false) }
+    val imagesRationaleBefore = rememberSaveable { mutableStateOf(false) }
+    val videoRationaleBefore = rememberSaveable { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -63,7 +80,28 @@ fun rememberMediaPermissionLauncher(onResult: (permanentlyDenied: Boolean) -> Un
         // A first-time denial or first dismissal is never permanent.
         val permanentlyDenied = !anyGranted && !rationaleAfter &&
             (rationaleBefore.value || askedBefore)
-        currentOnResult(permanentlyDenied)
+        // Partial (only images or only videos, not the Android 14 "Select photos" grant, which
+        // the system re-prompts): blocked when a missing permission can no longer be asked for.
+        val missing = listOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+            .filter { grants[it] != true }
+        val missingPermission = missing.singleOrNull()
+        val partialBlocked = isPartialBlocked(
+            askedBefore = askedBefore,
+            rationaleBeforeForMissing = when (missingPermission) {
+                Manifest.permission.READ_MEDIA_IMAGES -> imagesRationaleBefore.value
+                Manifest.permission.READ_MEDIA_VIDEO -> videoRationaleBefore.value
+                else -> false
+            },
+            rationaleNowForMissing = missingPermission != null &&
+                activity?.shouldShowRequestPermissionRationale(missingPermission) != false,
+            missingCount = missing.size,
+            userSelectedGranted =
+                grants[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true,
+        )
+        currentOnResult(permanentlyDenied || partialBlocked)
     }
     return remember(launcher, activity) {
         {
@@ -71,6 +109,10 @@ fun rememberMediaPermissionLauncher(onResult: (permanentlyDenied: Boolean) -> Un
                 inFlight.value = true
                 rationaleBefore.value = activity
                     ?.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_IMAGES)
+                    ?: false
+                imagesRationaleBefore.value = rationaleBefore.value
+                videoRationaleBefore.value = activity
+                    ?.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_VIDEO)
                     ?: false
                 launcher.launch(MEDIA_PERMISSIONS)
             }

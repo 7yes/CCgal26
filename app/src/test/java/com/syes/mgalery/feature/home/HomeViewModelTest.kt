@@ -103,6 +103,43 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `partial access blocked by a permanent denial opens settings from the banner`() = runTest {
+        access.current = MediaAccess.PARTIAL
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Resumed)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.PermissionResult(permanentlyDenied = true))
+            assertTrue(viewModel.state.value.permanentlyDenied)
+            viewModel.onIntent(Intent.GrantAccessClicked)
+            assertEquals(Effect.OpenAppSettings, awaitItem())
+        }
+    }
+
+    @Test
+    fun `partial access not blocked launches the request from the banner`() = runTest {
+        access.current = MediaAccess.PARTIAL
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Resumed)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.PermissionResult(permanentlyDenied = false))
+            assertFalse(viewModel.state.value.permanentlyDenied)
+            viewModel.onIntent(Intent.GrantAccessClicked)
+            assertEquals(Effect.RequestPhotosPermission, awaitItem())
+        }
+    }
+
+    @Test
+    fun `full access clears a blocked flag`() = runTest {
+        access.current = MediaAccess.PARTIAL
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Resumed)
+        viewModel.onIntent(Intent.PermissionResult(permanentlyDenied = true))
+        access.current = MediaAccess.FULL
+        viewModel.onIntent(Intent.PermissionResult(permanentlyDenied = true))
+        assertFalse(viewModel.state.value.permanentlyDenied)
+    }
+
+    @Test
     fun `allowing all from the banner syncs with the new access`() = runTest {
         access.current = MediaAccess.PARTIAL
         val viewModel = viewModel()

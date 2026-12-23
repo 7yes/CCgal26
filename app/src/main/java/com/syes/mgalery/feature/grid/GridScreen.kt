@@ -1,17 +1,24 @@
 package com.syes.mgalery.feature.grid
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -28,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,6 +53,7 @@ import com.syes.mgalery.designsystem.component.SelectionTopBar
 import com.syes.mgalery.designsystem.theme.VeilTheme
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.policy.TimelineGroup
 import com.syes.mgalery.feature.grid.GridContract.Effect
 import com.syes.mgalery.feature.grid.GridContract.Intent
@@ -55,7 +64,7 @@ import kotlinx.coroutines.flow.flowOf
 fun GridRoute(
     filter: MediaFilter,
     title: String,
-    onOpenViewer: (Long) -> Unit,
+    onOpenViewer: (Long, MediaTypeFilter) -> Unit,
     onOpenTagPicker: (List<Long>) -> Unit,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
@@ -84,7 +93,7 @@ fun GridRoute(
     }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
-            is Effect.OpenViewer -> onOpenViewer(effect.mediaId)
+            is Effect.OpenViewer -> onOpenViewer(effect.mediaId, effect.type)
             Effect.RefreshPhotos -> photos.refresh()
             is Effect.Share -> share(effect.uris)
             is Effect.OpenTagPicker -> onOpenTagPicker(effect.mediaIds)
@@ -171,11 +180,29 @@ fun GridScreen(
     ) { padding ->
         Column(Modifier.padding(padding)) {
             banner()
+            // Always in place (disabled while selecting) so the grid never shifts under the bars.
+            TypeChips(
+                selected = state.type,
+                enabled = !state.selecting,
+                onSelect = { onIntent(Intent.TypeSelected(it)) },
+            )
             if (photos.isLoadedEmpty) {
-                EmptyState(
-                    icon = Icons.Outlined.PhotoLibrary,
-                    title = stringResource(R.string.grid_empty),
-                )
+                when (state.type) {
+                    MediaTypeFilter.All -> EmptyState(
+                        icon = Icons.Outlined.PhotoLibrary,
+                        title = stringResource(R.string.grid_empty),
+                    )
+
+                    MediaTypeFilter.Photos -> EmptyState(
+                        icon = Icons.Outlined.PhotoLibrary,
+                        title = stringResource(R.string.grid_empty_photos),
+                    )
+
+                    MediaTypeFilter.Videos -> EmptyState(
+                        icon = Icons.Outlined.VideoLibrary,
+                        title = stringResource(R.string.grid_empty_videos),
+                    )
+                }
             } else {
                 PhotoGrid(
                     items = photos,
@@ -186,6 +213,40 @@ fun GridScreen(
                     onSelectionChange = { onIntent(Intent.SelectionChanged(it)) },
                 )
             }
+        }
+    }
+}
+
+/** All / Photos / Videos: single-choice chips (each keeps the 48 dp touch target). */
+@Composable
+private fun TypeChips(
+    selected: MediaTypeFilter,
+    enabled: Boolean,
+    onSelect: (MediaTypeFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.selectableGroup(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(MediaTypeFilter.entries) { type ->
+            FilterChip(
+                selected = type == selected,
+                onClick = { onSelect(type) },
+                enabled = enabled,
+                label = {
+                    Text(
+                        stringResource(
+                            when (type) {
+                                MediaTypeFilter.All -> R.string.grid_filter_all
+                                MediaTypeFilter.Photos -> R.string.grid_filter_photos
+                                MediaTypeFilter.Videos -> R.string.grid_filter_videos
+                            },
+                        ),
+                    )
+                },
+            )
         }
     }
 }

@@ -1,9 +1,12 @@
 package com.syes.mgalery.feature.viewer
 
+import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.MediaFilter
+import com.syes.mgalery.domain.model.MediaType
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
@@ -16,6 +19,7 @@ import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
 import com.syes.mgalery.testing.trashActions
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,18 +42,41 @@ class ViewerViewModelTest {
 
     private val trash = FakeTrashRepository()
 
-    private fun viewModel(mediaId: Long) = ViewerViewModel(
-        MediaFilter.All,
-        mediaId,
-        ObservePagedMedia(media, revealedTags()),
-        GetMediaPosition(media, revealedTags()),
-        ToggleFavorite(media),
-        trashActions(trash),
-    )
+    private fun viewModel(mediaId: Long, type: MediaTypeFilter = MediaTypeFilter.All) =
+        ViewerViewModel(
+            MediaFilter.All,
+            mediaId,
+            type,
+            ObservePagedMedia(media, revealedTags()),
+            GetMediaPosition(media, revealedTags()),
+            ToggleFavorite(media),
+            trashActions(trash),
+        )
 
     @Test
     fun `opens at the picture's position`() = runTest {
         assertEquals(1, viewModel(2).state.value.initialPage)
+    }
+
+    @Test
+    fun `the position and the pages follow the type filter`() = runTest {
+        media.items.value = listOf(
+            mediaItem(3, takenAt = 300),
+            mediaItem(2, takenAt = 200, type = MediaType.Video),
+            mediaItem(1, takenAt = 100, type = MediaType.Video),
+        )
+        // Among the videos only, 1 sits at position 1 (it would be 2 in the unfiltered list).
+        val viewModel = viewModel(1, MediaTypeFilter.Videos)
+        assertEquals(1, viewModel.state.value.initialPage)
+        assertEquals(listOf(2L, 1L), viewModel.photos.take(1).asSnapshot().map { it.id })
+    }
+
+    @Test
+    fun `closes when the picture is not of the filtered type`() = runTest {
+        media.items.value = listOf(mediaItem(1), mediaItem(2, type = MediaType.Video))
+        viewModel(1, MediaTypeFilter.Videos).effects.test {
+            assertEquals(Effect.Close, awaitItem())
+        }
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
+import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 class ViewerViewModel @AssistedInject constructor(
     @Assisted filter: MediaFilter,
     @Assisted mediaId: Long,
+    @Assisted type: MediaTypeFilter,
     observePagedMedia: ObservePagedMedia,
     getMediaPosition: GetMediaPosition,
     private val toggleFavorite: ToggleFavorite,
@@ -42,12 +44,12 @@ class ViewerViewModel @AssistedInject constructor(
         .map { it.initialPage }
         .filterNotNull()
         .distinctUntilChanged()
-        .flatMapLatest { position -> observePagedMedia(filter, startAt = position) }
+        .flatMapLatest { position -> observePagedMedia(filter, startAt = position, type = type) }
         .cachedIn(viewModelScope)
 
     init {
         viewModelScope.launch {
-            val position = getMediaPosition(filter, mediaId)
+            val position = getMediaPosition(filter, mediaId, type)
             if (position == null) emit(Effect.Close) else reduce { copy(initialPage = position) }
         }
     }
@@ -85,6 +87,6 @@ class ViewerViewModel @AssistedInject constructor(
 
     @AssistedFactory
     interface Factory {
-        fun create(filter: MediaFilter, mediaId: Long): ViewerViewModel
+        fun create(filter: MediaFilter, mediaId: Long, type: MediaTypeFilter): ViewerViewModel
     }
 }

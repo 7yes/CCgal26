@@ -68,6 +68,11 @@
     <string name="timeline_today">Today</string>
     <string name="timeline_yesterday">Yesterday</string>
     <string name="grid_empty">No photos here yet</string>
+    <string name="grid_empty_photos">No photos here</string>
+    <string name="grid_empty_videos">No videos here</string>
+    <string name="grid_filter_all">All</string>
+    <string name="grid_filter_photos">Photos</string>
+    <string name="grid_filter_videos">Videos</string>
 
     <!-- Albums -->
     <string name="albums_collections">Collections</string>
@@ -76,8 +81,8 @@
     <string name="album_all">All</string>
     <string name="album_favorites">Favorites</string>
     <plurals name="album_count">
-        <item quantity="one">%d photo</item>
-        <item quantity="other">%d photos</item>
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
     </plurals>
 
     <!-- Viewer -->
@@ -177,6 +182,8 @@
 
     <!-- Private -->
     <string name="private_badge">Private</string>
+    <string name="video_badge">Video</string>
+    <string name="video_badge_duration">Video, %1$s</string>
     <string name="lock_button_locked">Show private photos</string>
     <plurals name="lock_button_unlocked">
         <item quantity="one">Hide private photos (%d tag shown)</item>
