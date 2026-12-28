@@ -29,6 +29,8 @@ import com.syes.mgalery.data.trash.PendingIntentSilentSender
 import com.syes.mgalery.data.trash.RoomTrashRepository
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.data.trash.WorkManagerAutoEmptyScheduler
+import com.syes.mgalery.data.vault.AndroidKeystoreVaultKeyProvider
+import com.syes.mgalery.data.vault.VaultKeyProvider
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
 import com.syes.mgalery.domain.repository.AutoEmptyScheduler
 import com.syes.mgalery.domain.repository.LockRepository
@@ -126,4 +128,8 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSilentConsentSender(impl: PendingIntentSilentSender): SilentConsentSender
+
+    @Binds
+    @Singleton
+    abstract fun bindVaultKeyProvider(impl: AndroidKeystoreVaultKeyProvider): VaultKeyProvider
 }

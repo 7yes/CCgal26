@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
@@ -26,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 class PhotoGridTopTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose: ComposeContentTestRule = createComposeRule()
 
     private val library = (1L..20L).toList()
     private val month = TimelineGroup.Month(YearMonth.of(2026, 12))
