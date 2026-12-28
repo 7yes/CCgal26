@@ -3,6 +3,7 @@ package com.syes.mgalery.data.sync
 import android.util.Log
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TrashDao
+import com.syes.mgalery.data.db.VAULT_VOLUME
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.repository.MediaAccessRepository
 import javax.inject.Inject
@@ -26,8 +27,12 @@ import kotlinx.coroutines.withContext
  *   selection or on an unmounted volume are marked unavailable instead.
  * - After an index schema change (`INDEX_VERSION`, e.g. videos) every volume gets one full scan
  *   without comparing fingerprints: rows, favorites, tags and the trash log stay as they are.
- * - A volume that fails keeps its rows and gets no cursor (full scan next time); other volumes
- *   still sync. A volume that is only unmounted keeps its cursor.
+ * - Never drops on the ID query's word alone: it may be partial, so every missing ID is confirmed
+ *   by a targeted `scanIds` first (rows still there are stored, only the absent ones dropped).
+ * - A volume that fails keeps its rows; it also keeps its old cursor when that one is for the
+ *   current MediaStore version, access is and was full and the index version is current (the
+ *   next sync is incremental from it), otherwise it gets none (full scan next time). Other
+ *   volumes still sync. A volume that is only unmounted keeps its cursor.
  * - Keeps app data on the right picture: an indexed ID that comes back on another volume, or with
  *   another fingerprint on a volume whose cursor doesn't vouch for the MediaStore version, may be
  *   another picture reusing the ID. Its old row is deleted first, so favorites, trash-log entries
@@ -48,6 +53,9 @@ import kotlinx.coroutines.withContext
  *   forgets those carried for that photo. Regular tags are carried and inherited only while
  *   verifying, and forgotten once the volume completes a verifying sync with full access, the
  *   only sync that writes a verified cursor.
+ * - Never touches vault rows (negative ids, `VAULT_VOLUME`; not in MediaStore): no scan, cursor,
+ *   drop, hide or tag exchange. The original of an ENCRYPTED vault item is dropped plainly, with
+ *   nothing carried (the vault row holds its tags; see `MediaDao`).
  * - Keeps `trash_log` honest: entries of pictures that left the bin or were trashed again
  *   elsewhere (another DATE_EXPIRES) are pruned, and before every sync or refresh a volume's
  *   entries are dropped unless its stored cursor has the current MediaStore version.
@@ -67,7 +75,7 @@ class MediaSyncer @Inject constructor(
             val access = accessRepository.access()
             if (access == MediaAccess.NONE) return@withLock
             val previous = stateStore.read()
-            val mounted = source.volumes()
+            val mounted = mountedVolumes()
             // Nothing readable right now: leave the index as it is.
             if (mounted.isEmpty()) return@withLock
             forgetLogsOfChangedVolumes(mounted, previous)
@@ -94,8 +102,20 @@ class MediaSyncer @Inject constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // No cursor for this volume: it gets a full scan next time. Other volumes still sync.
+                        // Other volumes still sync. This one keeps its rows and, unless its old
+                        // cursor is safe to resume from, gets no cursor (a full scan next time).
                         Log.w(TAG, "Sync failed for volume $volume", e)
+                        if (cursor != null &&
+                            cursor.version == version &&
+                            access == MediaAccess.FULL &&
+                            previous.access == MediaAccess.FULL &&
+                            previous.indexVersion == INDEX_VERSION
+                        ) {
+                            // Generations only grow and stored rows are idempotent upserts: the
+                            // next sync is incremental from the old generation, and the volume's
+                            // trash log (kept while the cursor's version matches) survives.
+                            put(volume, cursor)
+                        }
                     }
                 }
             }
@@ -105,7 +125,7 @@ class MediaSyncer @Inject constructor(
             // schema change: the state is stamped with the current version, so a cursor made under
             // the old one would plan Incremental and skip what that version never indexed.
             val unmounted = if (previous.indexVersion == INDEX_VERSION) {
-                previous.cursors.filterKeys { it !in mounted }
+                previous.cursors.filterKeys { it !in mounted && it != VAULT_VOLUME }
             } else {
                 emptyMap()
             }
@@ -122,7 +142,7 @@ class MediaSyncer @Inject constructor(
         mutex.withLock {
             val access = accessRepository.access()
             if (access == MediaAccess.NONE) return@withLock false
-            val mounted = source.volumes()
+            val mounted = mountedVolumes()
             val previous = stateStore.read()
             // Auto-empty runs right after a refresh, possibly in a fresh process: check here too.
             forgetLogsOfChangedVolumes(mounted, previous)
@@ -143,6 +163,7 @@ class MediaSyncer @Inject constructor(
                     rows.forEach { found += it.id }
                     dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
                 }
+                // Confirmed by ID just above: only what scanIds didn't return is gone.
                 val gone = volumeIds.filterNot { it in found }
                 if (access == MediaAccess.FULL) {
                     // A gone row may be a picture whose ID changed: keep its private tags, and
@@ -156,6 +177,13 @@ class MediaSyncer @Inject constructor(
             true
         }
     }
+
+    /**
+     * MediaStore's mounted volumes. The vault pseudo-volume is never one of them (its rows aren't
+     * in MediaStore): it gets no scan, no cursor and no MediaStore query, whatever the source says.
+     */
+    private fun mountedVolumes(): Map<String, String> =
+        source.volumes().filterKeys { it != VAULT_VOLUME }
 
     /**
      * A new MediaStore version may reuse IDs, so a logged ID could point at a picture Veil never
@@ -207,7 +235,8 @@ class MediaSyncer @Inject constructor(
                 dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
             }
         }
-        val missing = indexed.filterNot { it in present }
+        val missing =
+            confirmMissing(volume, indexed.filterNot { it in present }, verify, trustAvailable)
         if (access == MediaAccess.FULL) {
             // Gone from MediaStore: drop the rows (favorites and trash log cascade). Private tags
             // are carried: the picture may come back under a new ID (late re-index, move).
@@ -224,8 +253,30 @@ class MediaSyncer @Inject constructor(
     }
 
     /**
+     * The ID query may be partial (a long cursor is not a snapshot), so before anything is dropped
+     * or hidden every candidate is asked for by ID: rows MediaStore still returns are stored as
+     * usual and are not missing. No query at all when nothing is missing.
+     */
+    private suspend fun confirmMissing(
+        volume: String,
+        candidates: List<Long>,
+        verify: Boolean,
+        trustAvailable: Boolean,
+    ): List<Long> {
+        if (candidates.isEmpty()) return candidates
+        val found = HashSet<Long>()
+        source.scanIds(volume, candidates) { rows ->
+            rows.forEach { found += it.id }
+            dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
+        }
+        return candidates.filterNot { it in found }
+    }
+
+    /**
      * Deletes [ids], keeping their private tags (pushed to indexed twins and carried), and while
-     * verifying carrying their regular ones too.
+     * verifying carrying their regular ones too. The original of an ENCRYPTED vault item keeps
+     * nothing (the carry queries skip it, see `MediaDao`): the vault row holds its tags, and a
+     * carried tag would re-encrypt the file after a move-out.
      */
     private suspend fun drop(ids: List<Long>, verify: Boolean) {
         if (verify) dao.dropKeepingTags(ids) else dao.dropKeepingPrivateTags(ids)

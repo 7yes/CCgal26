@@ -52,6 +52,12 @@ data class MediaEntity(
     val mediaType: Int = MEDIA_TYPE_IMAGE,
     /** Playback length in millis; null for pictures and for videos whose length is unknown. */
     val durationMs: Long? = null,
+    /**
+     * True for a vault item: negative [id], [VAULT_VOLUME], `veil-vault://items/<id>` URI. The
+     * sync never scans, hides or drops these rows.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val isVault: Boolean = false,
 )
 
 /** App-local favorites; separate so the sync never overwrites them. */

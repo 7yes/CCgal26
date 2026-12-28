@@ -33,6 +33,31 @@ private const val HAS_ALL_TAGS =
     "m.id IN (SELECT mediaId FROM media_tags WHERE tagId IN (:tagIds) " +
         "GROUP BY mediaId HAVING COUNT(DISTINCT tagId) = :tagCount)"
 
+// Vault rows are not in MediaStore: the sync's and the tag logic's queries never match them,
+// as donors (`d`, `m`) or recipients (`n`).
+//
+// An original whose encrypted copy is committed (vault_item ENCRYPTED) is no tag donor either: the
+// vault row already holds its tags, and carrying or sharing them by fingerprint would make the
+// file re-encrypt once it is restored (move-out). Its row is a plain delete.
+private const val D_IS_DONOR =
+    "d.isVault = 0 AND NOT EXISTS (SELECT 1 FROM vault_item dvi " +
+        "WHERE dvi.state = 'ENCRYPTED' AND dvi.originalMediaId = d.id " +
+        "AND dvi.originalFingerprint = d.fingerprint)"
+
+// The same donor rule for the twin joins, correlated through `mt.mediaId` (== d.id) instead of
+// `d.id`: SQLite then evaluates the NOT EXISTS only for rows that matched the tag join, not for
+// every same-fingerprint pair (an index of look-alikes has thousands per row). Vault rows have
+// negative ids, so `d.id > 0` is the vault exclusion: unlike `d.isVault = 0` it is answered by the
+// (volumeName, fingerprint) index alone, without reading every look-alike's row.
+private const val D_IS_DONOR_AFTER_TAGS =
+    "d.id > 0 AND NOT EXISTS (SELECT 1 FROM vault_item dvi " +
+        "WHERE dvi.state = 'ENCRYPTED' AND dvi.originalMediaId = mt.mediaId " +
+        "AND dvi.originalFingerprint = d.fingerprint)"
+private const val M_IS_DONOR =
+    "m.isVault = 0 AND NOT EXISTS (SELECT 1 FROM vault_item mvi " +
+        "WHERE mvi.state = 'ENCRYPTED' AND mvi.originalMediaId = m.id " +
+        "AND mvi.originalFingerprint = m.fingerprint)"
+
 /**
  * Every query that shows, counts or searches pictures takes `revealedIds` (the strict private
  * rule, [VISIBLE]); the private browse queries are inclusive and don't.
@@ -271,7 +296,8 @@ interface MediaDao {
     @Query(
         "INSERT OR IGNORE INTO carried_tags (volumeName, fingerprint, tagId) " +
             "SELECT m.volumeName, m.fingerprint, mt.tagId FROM media m " +
-            "JOIN media_tags mt ON mt.mediaId = m.id WHERE m.id IN (:ids) AND m.size > 0",
+            "JOIN media_tags mt ON mt.mediaId = m.id WHERE m.id IN (:ids) AND m.size > 0 " +
+            "AND $M_IS_DONOR",
     )
     suspend fun carryTags(ids: List<Long>)
 
@@ -279,7 +305,7 @@ interface MediaDao {
         "INSERT OR IGNORE INTO carried_tags (volumeName, fingerprint, tagId) " +
             "SELECT m.volumeName, m.fingerprint, mt.tagId FROM media m " +
             "JOIN media_tags mt ON mt.mediaId = m.id JOIN tags t ON t.id = mt.tagId " +
-            "WHERE m.id IN (:ids) AND m.size > 0 AND t.isPrivate = 1",
+            "WHERE m.id IN (:ids) AND m.size > 0 AND t.isPrivate = 1 AND $M_IS_DONOR",
     )
     suspend fun carryPrivateTags(ids: List<Long>)
 
@@ -288,7 +314,7 @@ interface MediaDao {
         "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, c.tagId " +
             "FROM media n JOIN carried_tags c ON c.fingerprint = n.fingerprint " +
             "JOIN tags t ON t.id = c.tagId " +
-            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 1",
+            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 1 AND n.isVault = 0",
     )
     suspend fun inheritCarriedPrivateTags(ids: List<Long>)
 
@@ -296,7 +322,7 @@ interface MediaDao {
         "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, c.tagId " +
             "FROM media n JOIN carried_tags c ON c.volumeName = n.volumeName " +
             "AND c.fingerprint = n.fingerprint JOIN tags t ON t.id = c.tagId " +
-            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 0",
+            "WHERE n.id IN (:ids) AND n.size > 0 AND t.isPrivate = 0 AND n.isVault = 0",
     )
     suspend fun inheritCarriedRegularTags(ids: List<Long>)
 
@@ -304,7 +330,8 @@ interface MediaDao {
         "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, mt.tagId " +
             "FROM media n JOIN media d ON d.volumeName = n.volumeName " +
             "AND d.fingerprint = n.fingerprint AND d.id != n.id " +
-            "JOIN media_tags mt ON mt.mediaId = d.id WHERE n.id IN (:ids) AND n.size > 0",
+            "JOIN media_tags mt ON mt.mediaId = d.id WHERE n.id IN (:ids) AND n.size > 0 " +
+            "AND n.isVault = 0 AND $D_IS_DONOR_AFTER_TAGS",
     )
     suspend fun inheritTwinTags(ids: List<Long>)
 
@@ -317,7 +344,8 @@ interface MediaDao {
         "INSERT OR IGNORE INTO media_tags (mediaId, tagId) SELECT n.id, mt.tagId " +
             "FROM media d JOIN media n ON n.fingerprint = d.fingerprint AND n.id != d.id " +
             "JOIN media_tags mt ON mt.mediaId = d.id JOIN tags t ON t.id = mt.tagId " +
-            "WHERE d.id IN (:ids) AND d.size > 0 AND t.isPrivate = 1",
+            "WHERE d.id IN (:ids) AND d.size > 0 AND t.isPrivate = 1 AND n.isVault = 0 " +
+            "AND $D_IS_DONOR_AFTER_TAGS",
     )
     suspend fun sharePrivateTagsWithTwins(ids: List<Long>)
 
@@ -328,7 +356,8 @@ interface MediaDao {
             "FROM tags t CROSS JOIN media_tags mt CROSS JOIN media d CROSS JOIN media n " +
             "WHERE t.isPrivate = 1 AND mt.tagId = t.id AND d.id = mt.mediaId " +
             "AND d.isAvailable = 0 AND d.size > 0 AND n.fingerprint = d.fingerprint " +
-            "AND n.id != d.id AND n.id IN (:ids) AND n.size > 0",
+            "AND n.id != d.id AND n.id IN (:ids) AND n.size > 0 AND n.isVault = 0 " +
+            "AND $D_IS_DONOR",
     )
     suspend fun inheritPrivateTagsOfUnavailableTwins(ids: List<Long>)
 
@@ -371,13 +400,14 @@ interface MediaDao {
     @Query("SELECT * FROM carried_tags ORDER BY tagId")
     suspend fun carriedTags(): List<CarriedTagEntity>
 
-    @Query("SELECT id FROM media WHERE volumeName = :volume")
+    @Query("SELECT id FROM media WHERE volumeName = :volume AND isVault = 0")
     suspend fun idsIn(volume: String): List<Long>
 
-    @Query("SELECT id FROM media WHERE volumeName = :volume AND isAvailable = 0")
+    @Query("SELECT id FROM media WHERE volumeName = :volume AND isAvailable = 0 AND isVault = 0")
     suspend fun unavailableIdsIn(volume: String): List<Long>
 
-    @Query("SELECT id, volumeName FROM media WHERE id IN (:ids)")
+    // Vault rows have no MediaStore volume to re-read: refresh skips them.
+    @Query("SELECT id, volumeName FROM media WHERE id IN (:ids) AND isVault = 0")
     suspend fun volumesOf(ids: List<Long>): List<MediaVolume>
 
     @Query("DELETE FROM media WHERE id IN (:ids)")
@@ -389,11 +419,15 @@ interface MediaDao {
     )
     suspend fun setAvailable(ids: List<Long>, available: Boolean)
 
-    @Query("UPDATE media SET isAvailable = 1 WHERE volumeName = :volume AND isAvailable = 0")
+    @Query(
+        "UPDATE media SET isAvailable = 1 " +
+            "WHERE volumeName = :volume AND isAvailable = 0 AND isVault = 0",
+    )
     suspend fun markVolumeAvailable(volume: String)
 
     @Query(
-        "UPDATE media SET isAvailable = 0 WHERE volumeName NOT IN (:mounted) AND isAvailable = 1",
+        "UPDATE media SET isAvailable = 0 " +
+            "WHERE volumeName NOT IN (:mounted) AND isAvailable = 1 AND isVault = 0",
     )
     suspend fun markOtherVolumesUnavailable(mounted: List<String>)
 }

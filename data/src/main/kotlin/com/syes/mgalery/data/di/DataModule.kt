@@ -12,6 +12,7 @@ import com.syes.mgalery.data.access.AndroidMediaAccessRepository
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TagDao
 import com.syes.mgalery.data.db.TrashDao
+import com.syes.mgalery.data.db.VaultDao
 import com.syes.mgalery.data.db.VeilDatabase
 import com.syes.mgalery.data.media.RoomMediaRepository
 import com.syes.mgalery.data.privacy.DataStoreRevealSelectionRepository
@@ -30,6 +31,7 @@ import com.syes.mgalery.data.trash.RoomTrashRepository
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.data.trash.WorkManagerAutoEmptyScheduler
 import com.syes.mgalery.data.vault.AndroidKeystoreVaultKeyProvider
+import com.syes.mgalery.data.vault.RoomVaultRepository
 import com.syes.mgalery.data.vault.VaultKeyProvider
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
 import com.syes.mgalery.domain.repository.AutoEmptyScheduler
@@ -40,6 +42,7 @@ import com.syes.mgalery.domain.repository.RevealSelectionRepository
 import com.syes.mgalery.domain.repository.SettingsRepository
 import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.repository.TrashRepository
+import com.syes.mgalery.domain.repository.VaultRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -74,6 +77,9 @@ object StorageModule {
 
     @Provides
     fun provideTagDao(database: VeilDatabase): TagDao = database.tagDao()
+
+    @Provides
+    fun provideVaultDao(database: VeilDatabase): VaultDao = database.vaultDao()
 }
 
 @Module
@@ -128,6 +134,10 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSilentConsentSender(impl: PendingIntentSilentSender): SilentConsentSender
+
+    @Binds
+    @Singleton
+    abstract fun bindVaultRepository(impl: RoomVaultRepository): VaultRepository
 
     @Binds
     @Singleton

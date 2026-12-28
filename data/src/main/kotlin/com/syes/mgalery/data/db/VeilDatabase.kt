@@ -14,8 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TagEntity::class,
         MediaTagEntity::class,
         CarriedTagEntity::class,
+        VaultItemEntity::class,
+        VaultJobEntity::class,
+        VaultSequenceEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -23,10 +26,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 3, to = 4, spec = VeilDatabase.TagsMigration::class),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class VeilDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
+
+    abstract fun vaultDao(): VaultDao
 
     abstract fun trashDao(): TrashDao
 

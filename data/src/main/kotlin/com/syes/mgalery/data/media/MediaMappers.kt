@@ -28,5 +28,6 @@ internal fun MediaEntity.toDomain(
         hasPrivateTags = hasPrivateTags,
         type = mediaType.toMediaType(),
         durationMs = durationMs,
+        isVault = isVault,
     )
 }

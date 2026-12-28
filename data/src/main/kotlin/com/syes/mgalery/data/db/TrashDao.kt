@@ -27,8 +27,14 @@ interface TrashDao {
     @Query("SELECT COUNT(*) FROM media m WHERE $IN_BIN")
     fun count(revealedIds: List<Long>): Flow<Int>
 
-    /** Pictures among [ids] that are in the timeline (can be moved to the bin). */
-    @Query("SELECT id, uri FROM media WHERE id IN (:ids) AND isTrashed = 0 AND isAvailable = 1")
+    /**
+     * Pictures among [ids] that are in the timeline (can be moved to the bin). Vault rows never
+     * are: the vault deletes them for good, there is no bin for them.
+     */
+    @Query(
+        "SELECT id, uri FROM media WHERE id IN (:ids) AND isTrashed = 0 AND isAvailable = 1 " +
+            "AND isVault = 0",
+    )
     suspend fun trashable(ids: List<Long>): List<MediaUri>
 
     /** Bin pictures among [ids] the user picked (restore / delete forever). */

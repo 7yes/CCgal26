@@ -295,23 +295,25 @@ class MediaSyncerTest {
     }
 
     @Test
-    fun `a failing volume keeps its rows and is fully rescanned next time`() = runTest {
-        source.add(mediaRow(1), mediaRow(2))
-        syncer.sync()
-        source.remove(1)
-        source.failIds = true
+    fun `a failing volume keeps its rows and its old cursor, and is repaired next time`() =
+        runTest {
+            source.add(mediaRow(1), mediaRow(2))
+            syncer.sync()
+            val old = stateStore.state.cursors.getValue(PRIMARY)
+            source.remove(1)
+            source.failIds = true
 
-        syncer.sync()
+            syncer.sync()
 
-        assertNotNull(dao.get(1))
-        assertNull(stateStore.state.cursors[PRIMARY])
-        source.failIds = false
+            assertNotNull(dao.get(1))
+            assertEquals(old, stateStore.state.cursors[PRIMARY])
+            source.failIds = false
 
-        syncer.sync()
+            syncer.sync()
 
-        assertEquals(PRIMARY to null, source.scans.last())
-        assertNull(dao.get(1))
-    }
+            assertEquals(PRIMARY to old.generation, source.scans.last())
+            assertNull(dao.get(1))
+        }
 
     @Test
     fun `no mounted volume leaves the index untouched`() = runTest {
@@ -573,10 +575,12 @@ class MediaSyncerTest {
     @Test
     fun `the sync after a failed one verifies the volume's rows`() = runTest {
         source.add(mediaRow(1), mediaRow(2))
+        source.failIds = true
+        // The scan indexes the rows, then the volume fails with no old cursor to keep: nothing
+        // vouches for the volume's IDs. (A failure with a valid old cursor keeps it: see
+        // MediaSyncerHardeningTest.)
         syncer.sync()
         dao.addFavorite(FavoriteEntity(mediaId = 1, addedAt = 0))
-        source.failIds = true
-        syncer.sync() // No cursor: nothing vouches for the volume's IDs any more.
         source.failIds = false
         source.add(mediaRow(1, size = 2_000))
 

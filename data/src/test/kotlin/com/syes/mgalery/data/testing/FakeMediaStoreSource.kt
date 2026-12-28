@@ -14,6 +14,12 @@ class FakeMediaStoreSource : MediaStoreSource {
     var skippedInScan: Set<Long> = emptySet()
     var failIds = false
     var failScanIds = false
+
+    /** [ids] answers without these rows, like a cursor that spanned CursorWindows (a partial set). */
+    var hiddenFromIds: Set<Long> = emptySet()
+
+    /** [scan] and [ids] throw for these volumes only. */
+    var failingVolumes: Set<String> = emptySet()
     val scans = mutableListOf<Pair<String, Long?>>()
     val scannedIds = mutableListOf<Collection<Long>>()
 
@@ -42,6 +48,7 @@ class FakeMediaStoreSource : MediaStoreSource {
         onBatch: suspend (List<MediaRow>) -> Unit,
     ) {
         scans += volume to sinceGeneration
+        check(volume !in failingVolumes) { "scan failed for $volume" }
         visible(volume)
             .filter { it.id !in skippedInScan }
             .filter { sinceGeneration == null || it.generation > sinceGeneration }
@@ -68,7 +75,8 @@ class FakeMediaStoreSource : MediaStoreSource {
 
     override fun ids(volume: String): Set<Long> {
         check(!failIds) { "ids failed" }
-        return visible(volume).map { it.id }.toSet()
+        check(volume !in failingVolumes) { "ids failed for $volume" }
+        return visible(volume).map { it.id }.filter { it !in hiddenFromIds }.toSet()
     }
 
     override fun changes(): Flow<Unit> = emptyFlow()

@@ -1,7 +1,18 @@
 package com.syes.mgalery.data.db
 
-/** A `media m` row the gallery can show at all: not in the bin, readable now. */
-internal const val SHOWN = "m.isTrashed = 0 AND m.isAvailable = 1"
+/**
+ * A `media m` row the gallery can show at all: not in the bin, readable now, and not an original
+ * whose encrypted copy exists while the original is still in MediaStore (it would show twice).
+ * Only ENCRYPTED items hide: SECURED ones have no original id (a reused id must stay visible),
+ * RESTORING ones show the original again. The fingerprint must match too, so a MediaStore id
+ * reused by another photo is never hidden. Consequence: an original edited by another app after
+ * the commit (new fingerprint) shows again as an ordinary private-tagged photo, and an ENCRYPTED
+ * item with a NULL fingerprint hides nothing (the mover always sets it).
+ */
+internal const val SHOWN =
+    "m.isTrashed = 0 AND m.isAvailable = 1 AND NOT EXISTS (SELECT 1 FROM vault_item vi " +
+        "WHERE vi.state = 'ENCRYPTED' AND vi.originalMediaId = m.id " +
+        "AND vi.originalFingerprint = m.fingerprint)"
 
 /**
  * Veil's strict private rule (spec §3.4, §5.2): no private tag on the row outside `:revealedIds`.

@@ -337,3 +337,64 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   reads), JVM: data 249, app 288. Instrumented runs must target the emulator by serial.
 - **Process:** new key-provider/sweep tests were written together with the code; the instrumented
   suite found the hard-link problem that the JVM suite could not.
+
+## Amendments (Phase B review, 2026-12-28) - contract for Phase C Tasks 8, 10 and 11
+- **Task 8 (`VaultMover.moveIn`):** the commit is ONE Room transaction: insert the vault `media`
+  row, copy tags and favorite, insert `vault_item` (ENCRYPTED, original id, uri, volume and
+  fingerprint) and delete the `vault_job`, so the overview never shows the job and the item
+  together or neither. Call `VaultKeyProvider.requireExistingKeys()` before any move whenever the
+  database or the vault directory already holds items. Vault ids come only from
+  `VaultDao.enqueueMoveIn` (persisted monotonic sequence: an id is never reused).
+- **Task 10 (original deletion):** after MediaStore confirms the deletion call
+  `VaultDao.completeOriginalRemoval(originalMediaId)`, NEVER `clearOriginal` directly. It deletes
+  the original's `media` row (cascading its tags and favorite), forgets the carried tags of its
+  fingerprint and secures the item in one transaction; otherwise the original would show twice
+  and the sync's drop would carry its private tags to the restored file. `updateItemState(...,
+  SECURED)` also nulls the original columns.
+- **Task 11 (`moveOut`):** for an item still ENCRYPTED whose original was never deleted (the user
+  refused) call `VaultDao.cancelEncrypted(vaultId)` first: it writes no file, copies the vault
+  row's current tags and favorite onto the original, deletes the vault row (the item cascades) and
+  returns the file names to delete. When it answers not applicable (item not ENCRYPTED, original
+  gone or another photo), run the regular move-out of §5.4.
+- **Visibility:** an ENCRYPTED original is hidden (`SHOWN`) and is no tag donor only while its
+  id AND fingerprint match the item's, so a reused MediaStore id is never hidden. Vault rows are
+  exactly the negative ids.
+
+## Amendments (Phase B, 2026-12-28)
+- **Task 4 (Room v7):** `media.isVault`, tables `vault_item` (ENCRYPTED / SECURED / RESTORING),
+  `vault_job` (QUEUED / RUNNING / FAILED, the PRE-commit journal: an item in flight has no
+  `media` row yet) and `vault_sequence` (persisted monotonic id counter), `VaultDao`; `AutoMigration(6, 7)`.
+  Phase B was uncommitted when the sequence table and the unique index on `vault_job.vaultId`
+  were added, so v7 is still one step. `SHOWN` hides an original only while its encrypted copy
+  is ENCRYPTED and the id AND fingerprint match.
+- **Task 5 (isolation):** vault rows are never scanned, dropped, hidden, re-matched or used as
+  tag donors/recipients (SQL donor exclusion; the `vault` pseudo-volume is filtered out of the
+  sync); an original dropped while its copy is ENCRYPTED carries no tags, which closes the
+  move-out loop (a restored file inheriting the carried private tag and being re-encrypted).
+  `VaultDao.forgetCarriedTags(fingerprint)` for the pipeline.
+- **Task 6 (domain):** `MediaItem.isVault`, `VaultOverview` (queued, running, failed,
+  awaitingOriginalDelete, restoring, secured), `VaultRepository` (`enqueueMoveIn`,
+  `observeOverview`; nothing else yet, no stubs), `EnqueueVaultMoveIn`, `ObserveVaultOverview`,
+  `RoomVaultRepository` (single-query overview, names allocated on the IO dispatcher),
+  `FakeVaultRepository`.
+- **Task 7 (sync hardening):** ids reported missing are confirmed with `scanIds` before they are
+  dropped (a partial `ids()` set no longer drops live rows); a failing volume keeps its old
+  cursor when the version, access and index version are unchanged; the two-volume partial
+  failure and the one-full-scan-after-reset behavior are pinned by tests (the latter already held).
+- **Review findings fixed:** the Phase C helpers now enforce the order of steps
+  (`completeOriginalRemoval`, `cancelEncrypted`); a stale ENCRYPTED original id can no longer hide
+  an unrelated photo; ids are never reused (share grants, Coil cache keys and saved selections
+  are keyed by id); `TrashDao.trashable` excludes vault rows; the 30,000-row scale test slowdown
+  (7 s to 23 s) was a real regression from the new predicates and is back to about 8 s.
+- **Known gaps for later phases:** the bin and `trashable` queries still return an ENCRYPTED
+  original trashed by another app (the grids hide it; routing vault ids away from the trash flow
+  is Task 18); `RoomMediaRepository.details()` and the share rows (`visibleShareRows`) still treat
+  vault rows like MediaStore items (Tasks 16 and 19); `requireExistingKeys()` is still a
+  convention for the pipeline; under PARTIAL access every sync now sends hidden indexed ids to
+  MediaStore for confirmation (a new per-sync query cost).
+- **Results:** `:domain` 81, `:data` 354, `:app` 288 tests, ktlint clean.
+- **Move-out entry points:** `updateItemState` is `internal`. `VaultDao.beginRestore(vaultId)` is
+  the only way to RESTORING (`USE_CANCEL` when the original is still indexed, `STARTED`,
+  `ALREADY_RESTORING` to resume, `NOT_ELIGIBLE`); `VaultDao.finishRestore(vaultId, newMediaId)`
+  completes it (regular tags and favorite onto the new row, no private tags, carried tags of the
+  fingerprint forgotten, vault row deleted, returns the file names to delete).

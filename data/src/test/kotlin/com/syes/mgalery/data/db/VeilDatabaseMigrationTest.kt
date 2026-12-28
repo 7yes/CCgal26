@@ -5,12 +5,15 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.syes.mgalery.data.testing.mediaEntity
+import com.syes.mgalery.data.testing.vaultItemEntity
+import com.syes.mgalery.data.testing.vaultMediaEntity
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -150,6 +153,73 @@ class VeilDatabaseMigrationTest {
             assertEquals(4_000L, dao.get(3)?.durationMs)
         }
     }
+
+    @Test
+    fun `version 6 migrates to 7 keeping rows as non-vault and adding empty vault tables`() =
+        runTest {
+            createDatabase(version = 6) {
+                execSQL(insertMedia(id = 1))
+                execSQL(insertMedia(id = 2))
+                execSQL(insertMedia(id = 3, isTrashed = true, dateExpires = 9))
+                execSQL(
+                    "UPDATE media SET mediaType = 3, durationMs = 4000, " +
+                        "uri = 'content://media/external_primary/video/media/2', " +
+                        "mimeType = 'video/mp4' WHERE id = 2",
+                )
+                execSQL("INSERT INTO favorites (mediaId, addedAt) VALUES (1, 0)")
+                execSQL(
+                    "INSERT INTO tags (id, name, isPrivate, isBuiltIn) VALUES (1, 'Private', 1, 1)",
+                )
+                execSQL(
+                    "INSERT INTO tags (id, name, isPrivate, isBuiltIn) VALUES (2, 'Beach', 0, 0)",
+                )
+                execSQL("INSERT INTO media_tags (mediaId, tagId) VALUES (2, 1)")
+                execSQL("INSERT INTO media_tags (mediaId, tagId) VALUES (1, 2)")
+                execSQL(
+                    "INSERT INTO carried_tags (volumeName, fingerprint, tagId) VALUES ('v', 'fp', 1)",
+                )
+            }
+
+            withLatest { db ->
+                val dao = db.mediaDao()
+                for (id in listOf(1L, 2L, 3L)) assertFalse(dao.get(id)!!.isVault)
+                assertEquals(MEDIA_TYPE_VIDEO, dao.get(2)?.mediaType)
+                assertEquals(4_000L, dao.get(2)?.durationMs)
+                assertTrue(dao.isFavorite(1))
+                assertEquals(
+                    listOf(1L),
+                    db.tagDao().tagsOf(2, includeRegular = true, includePrivate = true).first()
+                        .map { it.id },
+                )
+                assertEquals(
+                    listOf(2L),
+                    db.tagDao().tagsOf(1, includeRegular = true, includePrivate = true).first()
+                        .map { it.id },
+                )
+                assertEquals(listOf(1L), dao.carriedTags().map { it.tagId })
+                assertEquals(emptyList<VaultJobEntity>(), db.vaultDao().jobs())
+                assertEquals(0, db.vaultDao().countByState(VaultItemState.ENCRYPTED).first())
+                assertEquals(emptySet<String>(), db.vaultDao().fileNames())
+                val master = mutableSetOf<String>()
+                db.openHelper.readableDatabase.query(
+                    "SELECT name FROM sqlite_master WHERE name LIKE 'vault_%' OR name LIKE 'index_vault_%'",
+                ).use { while (it.moveToNext()) master += it.getString(0) }
+                assertEquals(
+                    setOf(
+                        "vault_item",
+                        "vault_job",
+                        "vault_sequence",
+                        "index_vault_item_originalMediaId",
+                        "index_vault_job_vaultId",
+                    ),
+                    master,
+                )
+                // The new tables accept rows.
+                dao.upsert(listOf(vaultMediaEntity(-1)))
+                db.vaultDao().insertItem(vaultItemEntity(-1))
+                assertEquals(VaultItemState.ENCRYPTED, db.vaultDao().item(-1)?.state)
+            }
+        }
 
     private suspend fun withLatest(block: suspend (VeilDatabase) -> Unit) {
         val db = Room.databaseBuilder(context, VeilDatabase::class.java, NAME)

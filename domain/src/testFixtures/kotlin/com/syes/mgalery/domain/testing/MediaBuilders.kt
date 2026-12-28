@@ -12,6 +12,7 @@ fun mediaItem(
     isFavorite: Boolean = false,
     type: MediaType = MediaType.Image,
     durationMs: Long? = null,
+    isVault: Boolean = false,
 ): MediaItem {
     val video = type == MediaType.Video
     return MediaItem(
@@ -28,6 +29,7 @@ fun mediaItem(
         isFavorite = isFavorite,
         type = type,
         durationMs = durationMs,
+        isVault = isVault,
     )
 }
 

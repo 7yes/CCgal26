@@ -23,6 +23,11 @@ data class MediaItem(
     val type: MediaType = MediaType.Image,
     /** Playback length in millis; null for pictures and for videos whose length is unknown. */
     val durationMs: Long? = null,
+    /**
+     * Stored encrypted in app storage, not in MediaStore; [uri] uses the `veil-vault://` scheme and
+     * [id] is negative.
+     */
+    val isVault: Boolean = false,
 )
 
 /** What the Sharesheet needs of one visible item: its content URI and the MIME type of its index row. */
