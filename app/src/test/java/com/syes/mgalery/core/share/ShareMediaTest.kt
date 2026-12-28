@@ -1,5 +1,6 @@
 package com.syes.mgalery.core.share
 
+import android.app.Activity
 import android.app.Application
 import android.content.ContextWrapper
 import android.content.Intent
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -121,9 +123,12 @@ class ShareMediaTest {
 
     @Test
     fun `sharing opens the Sharesheet`() {
-        assertEquals(ShareResult.SHARED, context.shareMedia(listOf(first)))
+        // As in the app, from an Activity: an application context would need NEW_TASK.
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
 
-        assertEquals(Intent.ACTION_CHOOSER, shadowOf(context).nextStartedActivity?.action)
+        assertEquals(ShareResult.SHARED, activity.shareMedia(listOf(first)))
+
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(activity).nextStartedActivity?.action)
     }
 
     @Test

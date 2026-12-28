@@ -1,7 +1,9 @@
 package com.syes.mgalery.feature.viewer.video
 
 import android.content.Context
+import android.util.Log
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +29,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 
 private const val PROGRESS_INTERVAL_MS = 250L
+private const val TAG = "VideoPlayer"
 
 /**
  * What survives rotation for the viewer's one player: where the last video stopped and whether the
@@ -136,7 +141,12 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
             reason: Int,
         ) = refreshProgress()
 
-        override fun onPlayerError(error: PlaybackException) = dispatch(PlayerEvent.Failed)
+        override fun onPlayerError(error: PlaybackException) {
+            // The screen only says "can't play"; the code and cause are what tells a bad file from a
+            // codec that failed.
+            Log.w(TAG, "Playback failed: ${error.errorCodeName}", error)
+            dispatch(PlayerEvent.Failed)
+        }
     }
 
     /** The activity paused (chooser, consent dialog): stop playing but remember the intent. */
@@ -193,6 +203,7 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         acquire(context, id, uri, covered = covered)
     }
 
+    @OptIn(markerClass = [UnstableApi::class])
     internal fun acquire(context: Context, mediaId: Long, uri: String, covered: Boolean) {
         if (exo != null && currentId == mediaId) return
         release()
@@ -212,7 +223,11 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        val created = ExoPlayer.Builder(context.applicationContext)
+        // Fallback: when the first decoder of a type fails to start, try the next one (some devices
+        // have a broken hardware decoder next to a working software one).
+        val renderers = DefaultRenderersFactory(context.applicationContext)
+            .setEnableDecoderFallback(true)
+        val created = ExoPlayer.Builder(context.applicationContext, renderers)
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()

@@ -31,12 +31,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -139,6 +142,7 @@ fun PhotoGrid(
             }
         }
     }
+    KeepTopInView(items, keyOf, state)
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         modifier = modifier
@@ -201,6 +205,36 @@ fun PhotoGrid(
             }
             start = end
         }
+    }
+}
+
+/**
+ * Rows that arrive above the first one (a sync that makes hidden videos available, a new photo)
+ * must show when the user is looking at the top. A lazy grid keeps the item it shows in place, so
+ * without this the new rows would sit just above the viewport. A grid scrolled away from the top
+ * is left where it is.
+ */
+@Composable
+private fun KeepTopInView(
+    items: LazyPagingItems<TimelineItem>,
+    keyOf: (Int) -> Any,
+    state: LazyGridState,
+) {
+    // The key of the first row the last time this ran; while the user rests at the top it is the
+    // row the grid keeps in place.
+    var lastTopKey by remember(items) { mutableStateOf<Any?>(null) }
+    // Read here so a change of the first row recomposes this.
+    val key = if (items.itemCount > 0 && items.peek(0) != null) keyOf(0) else null
+    SideEffect {
+        if (key == null) return@SideEffect
+        // The grid is still showing the old first row (its layout may not have run with the new
+        // rows yet, or already has and followed that row down): it would keep it in place.
+        val shown = state.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == state.firstVisibleItemIndex }?.key
+        if (lastTopKey != null && shown == lastTopKey && key != lastTopKey) {
+            state.requestScrollToItem(0)
+        }
+        lastTopKey = key
     }
 }
 
