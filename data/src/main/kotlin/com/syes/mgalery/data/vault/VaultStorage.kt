@@ -64,6 +64,14 @@ class VaultStorage internal constructor(
         }
     }
 
+    /** A tmp file named in the move journal (`vault_job.tmpNames`). */
+    fun tmpFile(name: String): File = File(tmpDir, requireValid(name))
+
+    /** Whether any file exists in items/, thumbs/ or tmp/ (the vault may hold data). */
+    fun hasFiles(): Boolean = listOf(itemsDir, thumbsDir, tmpDir).any { dir ->
+        dir.listFiles()?.any { it.isFile } == true
+    }
+
     fun commitItem(tmp: File, name: String) = commit(tmp, itemsDir, requireValid(name))
 
     fun commitThumb(tmp: File, name: String) = commit(tmp, thumbsDir, requireValid(name))

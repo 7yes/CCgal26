@@ -179,6 +179,35 @@ class MediaSyncer @Inject constructor(
     }
 
     /**
+     * Indexes MediaStore ids Room doesn't have yet (a file Veil just wrote, e.g. a restored one),
+     * without waiting for MediaStore's change notification. Ids already indexed, non-positive ids
+     * and the vault pseudo-volume are never touched. Returns false when nothing can be read (no
+     * access, [volume] not mounted); throws if a MediaStore query fails (nothing is stored then).
+     */
+    suspend fun index(volume: String, ids: Collection<Long>): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (volume == VAULT_VOLUME) return@withLock false
+                if (accessRepository.access() == MediaAccess.NONE) return@withLock false
+                val version = mountedVolumes()[volume] ?: return@withLock false
+                val candidates = ids.filter { it > 0 }.distinct()
+                val known = candidates.chunked(SQL_CHUNK)
+                    .flatMap { dao.identities(it) }
+                    .map { it.id }
+                    .toHashSet()
+                val fresh = candidates.filterNot { it in known }
+                if (fresh.isEmpty()) return@withLock true
+                val previous = stateStore.read()
+                val verify = !previous.vouchesFor(volume, version)
+                val trustAvailable = previous.trustsAvailableRows(volume, version)
+                source.scanIds(volume, fresh) { rows ->
+                    dao.store(rows.map { it.toEntity() }, verify, trustAvailable)
+                }
+                true
+            }
+        }
+
+    /**
      * MediaStore's mounted volumes. The vault pseudo-volume is never one of them (its rows aren't
      * in MediaStore): it gets no scan, no cursor and no MediaStore query, whatever the source says.
      */

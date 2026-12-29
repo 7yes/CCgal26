@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vault_channel_name">Private items</string>
+    <string name="vault_channel_description">Shown while Veil moves items into the encrypted vault.</string>
+    <string name="vault_notification_title">Securing private items</string>
+    <string name="vault_restore_notification_title">Restoring private items</string>
+    <string name="vault_notification_progress">%1$d of %2$d</string>
+</resources>

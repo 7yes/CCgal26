@@ -2,6 +2,7 @@ package com.syes.mgalery.feature.home
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -32,10 +33,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
+import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.permission.rememberMediaPermissionLauncher
 import com.syes.mgalery.core.privacy.rememberUnlockPrompt
 import com.syes.mgalery.core.system.openAppSettings
+import com.syes.mgalery.designsystem.component.FinishSecuringBanner
 import com.syes.mgalery.designsystem.component.LockButton
 import com.syes.mgalery.designsystem.component.NoAccessContent
 import com.syes.mgalery.designsystem.component.OverflowMenu
@@ -80,8 +83,12 @@ fun HomeRoute(
     val unlock = rememberUnlockPrompt(stringResource(R.string.unlock_veil_title)) { result ->
         viewModel.onIntent(Intent.UnlockFinished(result))
     }
+    val launchConsent = rememberConsentLauncher { granted ->
+        viewModel.onIntent(Intent.OriginalsConsentResult(granted))
+    }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
+            is Effect.LaunchConsent -> launchConsent(effect.request)
             Effect.RequestPhotosPermission -> requestPhotos()
             Effect.OpenAppSettings -> context.openAppSettings()
             Effect.RequestUnlock -> unlock()
@@ -148,12 +155,21 @@ fun HomeScreen(
                 )
 
                 else -> {
+                    // Both can show: stacked, the partial-access one on top.
                     val banner: @Composable () -> Unit = {
-                        if (access == MediaAccess.PARTIAL) {
-                            PartialAccessBanner(
-                                onAllowAll = { onIntent(Intent.GrantAccessClicked) },
-                                permanentlyDenied = state.permanentlyDenied,
-                            )
+                        Column {
+                            if (access == MediaAccess.PARTIAL) {
+                                PartialAccessBanner(
+                                    onAllowAll = { onIntent(Intent.GrantAccessClicked) },
+                                    permanentlyDenied = state.permanentlyDenied,
+                                )
+                            }
+                            if (state.pendingOriginals > 0) {
+                                FinishSecuringBanner(
+                                    count = state.pendingOriginals,
+                                    onFinish = { onIntent(Intent.FinishSecuringClicked) },
+                                )
+                            }
                         }
                     }
                     val menu: @Composable RowScope.() -> Unit = {

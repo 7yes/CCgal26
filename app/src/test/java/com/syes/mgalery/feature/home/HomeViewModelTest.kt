@@ -7,11 +7,14 @@ import com.syes.mgalery.core.ui.AppMessage
 import com.syes.mgalery.core.ui.AppMessages
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaAccess
+import com.syes.mgalery.domain.model.VaultOverview
 import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
+import com.syes.mgalery.domain.testing.fakeVaultOriginalsRequest
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.access.GetMediaAccess
 import com.syes.mgalery.domain.usecase.media.SyncMedia
@@ -19,6 +22,10 @@ import com.syes.mgalery.domain.usecase.privacy.GetLockCount
 import com.syes.mgalery.domain.usecase.privacy.LockVeil
 import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.privacy.UnlockVeil
+import com.syes.mgalery.domain.usecase.vault.CompleteVaultOriginalsDelete
+import com.syes.mgalery.domain.usecase.vault.ObserveVaultOverview
+import com.syes.mgalery.domain.usecase.vault.RequestVaultOriginalsDelete
+import com.syes.mgalery.domain.usecase.vault.SecureVanishedVaultOriginals
 import com.syes.mgalery.feature.home.HomeContract.Effect
 import com.syes.mgalery.feature.home.HomeContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -42,6 +49,7 @@ class HomeViewModelTest {
     private val selection = FakeRevealSelectionRepository()
     private val tags = FakeTagRepository()
     private val appMessages = AppMessages()
+    private val vault = FakeVaultRepository()
     private var secure = true
 
     private fun viewModel() = HomeViewModel(
@@ -54,6 +62,10 @@ class HomeViewModelTest {
         DeviceSecurity { secure },
         appMessages,
         GetLockCount(lock),
+        ObserveVaultOverview(vault),
+        RequestVaultOriginalsDelete(vault),
+        CompleteVaultOriginalsDelete(vault),
+        SecureVanishedVaultOriginals(vault),
     )
 
     @Test
@@ -289,5 +301,138 @@ class HomeViewModelTest {
 
         assertEquals(LockState.LOCKED, lock.state.value)
         assertFalse(viewModel.state.value.unlocked)
+    }
+
+    // --- Finish securing
+
+    private fun pending(count: Int) {
+        vault.overview.value = VaultOverview.EMPTY.copy(awaitingOriginalDelete = count)
+    }
+
+    @Test
+    fun `the pending count follows the vault overview`() = runTest {
+        val viewModel = viewModel()
+        assertEquals(0, viewModel.state.value.pendingOriginals)
+
+        pending(3)
+        assertEquals(3, viewModel.state.value.pendingOriginals)
+
+        pending(0)
+        assertEquals(0, viewModel.state.value.pendingOriginals)
+    }
+
+    @Test
+    fun `finish securing launches the originals request`() = runTest {
+        pending(2)
+        val request = fakeVaultOriginalsRequest(4, 5)
+        vault.originalsRequest = request
+        val viewModel = viewModel()
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            assertEquals(Effect.LaunchConsent(request), awaitItem())
+        }
+        // Nothing is completed or launched on its own.
+        assertTrue(vault.originalsCompleted.isEmpty())
+    }
+
+    @Test
+    fun `finish securing with nothing to delete launches nothing`() = runTest {
+        pending(1)
+        vault.originalsRequest = null
+        val viewModel = viewModel()
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            expectNoEvents()
+        }
+        assertEquals(1, vault.originalsRequestCalls)
+        // Not a silent no-op: the user is told.
+        assertEquals(AppMessage.NothingToFinish, appMessages.messages.first())
+    }
+
+    @Test
+    fun `originals that vanished are secured at start without a tap`() = runTest {
+        pending(3)
+        vault.vanishedToSecure = 2
+
+        val viewModel = viewModel()
+
+        assertEquals(1, viewModel.state.value.pendingOriginals)
+        assertEquals(1, vault.secureVanishedCalls)
+        assertEquals(0, vault.originalsRequestCalls)
+    }
+
+    @Test
+    fun `a granted answer completes the request and the banner goes away`() = runTest {
+        pending(2)
+        val request = fakeVaultOriginalsRequest(4, 5)
+        vault.originalsRequest = request
+        val viewModel = viewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+        }
+
+        viewModel.onIntent(Intent.OriginalsConsentResult(granted = true))
+
+        assertEquals(listOf(request to true), vault.originalsCompleted)
+        assertEquals(0, viewModel.state.value.pendingOriginals)
+    }
+
+    @Test
+    fun `a denied answer keeps the banner and says Cancelled`() = runTest {
+        pending(2)
+        vault.originalsRequest = fakeVaultOriginalsRequest(4, 5)
+        val viewModel = viewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+        }
+
+        viewModel.onIntent(Intent.OriginalsConsentResult(granted = false))
+
+        assertEquals(2, viewModel.state.value.pendingOriginals)
+        assertEquals(AppMessage.Cancelled, appMessages.messages.first())
+    }
+
+    @Test
+    fun `more than one batch leaves the banner for the next tap`() = runTest {
+        pending(600)
+        vault.originalsRequest = fakeVaultOriginalsRequest(*LongArray(500) { it + 1L })
+        val viewModel = viewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+            viewModel.onIntent(Intent.OriginalsConsentResult(granted = true))
+            assertEquals(100, viewModel.state.value.pendingOriginals)
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+        }
+    }
+
+    @Test
+    fun `a result nobody asked for is ignored`() = runTest {
+        pending(2)
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.OriginalsConsentResult(granted = true))
+
+        assertTrue(vault.originalsCompleted.isEmpty())
+    }
+
+    @Test
+    fun `a second tap while the dialog is up launches nothing`() = runTest {
+        pending(2)
+        vault.originalsRequest = fakeVaultOriginalsRequest(4, 5)
+        val viewModel = viewModel()
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            expectNoEvents()
+        }
+        assertEquals(1, vault.originalsRequestCalls)
     }
 }

@@ -221,6 +221,66 @@ class VeilDatabaseMigrationTest {
             }
         }
 
+    @Test
+    fun `version 7 migrates to 8 keeping vault items and defaulting the restore columns`() =
+        runTest {
+            createDatabase(version = 7) {
+                execSQL(insertMedia(id = 1))
+                execSQL(
+                    "INSERT INTO media (id, volumeName, uri, name, dateTaken, dateAdded, " +
+                        "sortKey, size, width, height, mimeType, bucketId, bucketName, " +
+                        "relativePath, orientation, isTrashed, dateExpires, isAvailable, " +
+                        "isVault) VALUES (-1, " +
+                        "'vault', 'veil-vault://items/-1', 'Private photo', 1000, 1, 1000, 1000, " +
+                        "4000, 3000, 'image/jpeg', 1, 'Camera', NULL, 0, 0, NULL, 1, 1)",
+                )
+                execSQL(
+                    "INSERT INTO vault_item (mediaId, state, originalMediaId, originalUri, " +
+                        "originalVolume, originalFingerprint, fileName, thumbName, metaBlob, " +
+                        "createdAt, lastError) VALUES (-1, 'SECURED', NULL, NULL, NULL, NULL, " +
+                        "'aa', 'bb', X'010203', 77, 'boom')",
+                )
+                execSQL(
+                    "INSERT INTO media (id, volumeName, uri, name, dateTaken, dateAdded, " +
+                        "sortKey, size, width, height, mimeType, bucketId, bucketName, " +
+                        "relativePath, orientation, isTrashed, dateExpires, isAvailable, " +
+                        "isVault) VALUES (-2, " +
+                        "'vault', 'veil-vault://items/-2', 'Private photo', 1000, 1, 1000, 1000, " +
+                        "4000, 3000, 'image/jpeg', 1, 'Camera', NULL, 0, 0, NULL, 1, 1)",
+                )
+                execSQL(
+                    "INSERT INTO vault_item (mediaId, state, originalMediaId, originalUri, " +
+                        "originalVolume, originalFingerprint, fileName, thumbName, metaBlob, " +
+                        "createdAt, lastError) VALUES (-2, 'RESTORING', NULL, NULL, NULL, NULL, " +
+                        "'cc', NULL, X'04', 78, NULL)",
+                )
+            }
+
+            withLatest { db ->
+                val dao = db.vaultDao()
+                val kept = checkNotNull(dao.item(-1))
+                assertEquals(VaultItemState.SECURED, kept.state)
+                assertEquals("aa", kept.fileName)
+                assertEquals("bb", kept.thumbName)
+                assertEquals(listOf<Byte>(1, 2, 3), kept.metaBlob.toList())
+                assertEquals(77L, kept.createdAt)
+                assertEquals("boom", kept.lastError)
+                assertNull(kept.restoreUri)
+                assertEquals(0, kept.restoreAttempts)
+                val restoring = checkNotNull(dao.item(-2))
+                assertEquals(VaultItemState.RESTORING, restoring.state)
+                assertNull(restoring.restoreUri)
+                assertEquals(0, restoring.restoreAttempts)
+                assertNotNull(db.mediaDao().get(1))
+                // The new columns are writable.
+                dao.setRestoreUri(-2, "content://media/x")
+                dao.recordRestoreFailure(-2, "IO_ERROR")
+                assertEquals(1, dao.item(-2)?.restoreAttempts)
+                assertEquals("IO_ERROR", dao.item(-2)?.lastError)
+                assertEquals("content://media/x", dao.item(-2)?.restoreUri)
+            }
+        }
+
     private suspend fun withLatest(block: suspend (VeilDatabase) -> Unit) {
         val db = Room.databaseBuilder(context, VeilDatabase::class.java, NAME)
             .allowMainThreadQueries()

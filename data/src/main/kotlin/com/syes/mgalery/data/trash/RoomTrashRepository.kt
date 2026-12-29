@@ -64,7 +64,8 @@ class RoomTrashRepository @Inject constructor(
     }
 
     override suspend fun complete(request: ConsentRequest, granted: Boolean) {
-        if (!granted) return
+        // The vault's own flow completes these (`VaultOriginals`); never the bin's.
+        if (!granted || request.kind == ConsentKind.VAULT_ORIGINALS) return
         // MediaStore already applied it: finish even if the caller leaves (e.g. a cleared
         // ViewModel), and never throw; the next sync reconciles whatever failed here.
         withContext(NonCancellable) {

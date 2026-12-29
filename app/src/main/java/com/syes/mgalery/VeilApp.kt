@@ -13,6 +13,7 @@ import com.syes.mgalery.core.image.MediaThumbnailFetcher
 import com.syes.mgalery.core.image.MediaThumbnailKeyer
 import com.syes.mgalery.core.sync.MediaSyncObserver
 import com.syes.mgalery.core.trash.AutoEmptyCoordinator
+import com.syes.mgalery.core.vault.VaultMoveRecovery
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,9 @@ class VeilApp :
     lateinit var autoEmptyCoordinator: AutoEmptyCoordinator
 
     @Inject
+    lateinit var vaultMoveRecovery: VaultMoveRecovery
+
+    @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
     /** WorkManager is initialized on demand with Hilt's factory (the default initializer is removed in the manifest). */
@@ -42,6 +46,8 @@ class VeilApp :
             addObserver(mediaSyncObserver)
             addObserver(autoEmptyCoordinator)
         }
+        // A move the process death interrupted resumes by itself.
+        vaultMoveRecovery.start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

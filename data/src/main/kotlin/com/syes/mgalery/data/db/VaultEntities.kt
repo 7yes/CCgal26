@@ -56,7 +56,17 @@ class VaultItemEntity(
     val metaBlob: ByteArray,
     val createdAt: Long,
     val lastError: String? = null,
+    /**
+     * The pending MediaStore row of a move-out in flight (stored right after the insert, before a
+     * byte is written), so a resume can delete it. NULL when none.
+     */
+    val restoreUri: String? = null,
+    /** Failed move-out attempts, bounded by [VAULT_MAX_ATTEMPTS] in the worker. */
+    @ColumnInfo(defaultValue = "0") val restoreAttempts: Int = 0,
 )
+
+/** Attempts (move-in and move-out) a retryable failure is given before the item is left alone. */
+const val VAULT_MAX_ATTEMPTS = 5
 
 /** Where a move-in job stands before its encrypted copy is committed. */
 enum class VaultJobState { QUEUED, RUNNING, FAILED }
@@ -107,9 +117,12 @@ data class CancelResult(
     val applied: Boolean,
     val fileName: String? = null,
     val thumbName: String? = null,
+    /** `finishRestore` only: the vault row carries a private tag, nothing was applied. */
+    val reSecure: Boolean = false,
 ) {
     companion object {
         val NOT_APPLICABLE = CancelResult(applied = false)
+        val RE_SECURE = CancelResult(applied = false, reSecure = true)
     }
 }
 
@@ -121,6 +134,8 @@ data class VaultCounts(
     val encrypted: Int,
     val restoring: Int,
     val secured: Int,
+    /** QUEUED jobs waiting for the location permission (a subset of [queued]). */
+    val needsLocation: Int = 0,
 )
 
 /** Outcome of `VaultDao.beginRestore`. */
@@ -136,4 +151,19 @@ enum class RestoreStart {
 
     /** Already RESTORING (e.g. after a crash): resume the move-out. */
     ALREADY_RESTORING,
+}
+
+/** Outcome of `VaultDao.commitMoveIn`. */
+enum class MoveInCommit {
+    /** The vault row, its tags, favorite and item were written and the job removed. */
+    COMMITTED,
+
+    /** An item with this vault id already exists (a repeated commit): nothing changed. */
+    ALREADY_COMMITTED,
+
+    /** The original's row is gone or has another fingerprint: nothing changed. */
+    ORIGINAL_GONE,
+
+    /** No journal job for this original and vault id (cancelled): nothing changed. */
+    JOB_MISSING,
 }

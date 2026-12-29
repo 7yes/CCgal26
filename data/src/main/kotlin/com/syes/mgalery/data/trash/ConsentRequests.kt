@@ -32,8 +32,11 @@ class MediaStoreConsentRequestFactory @Inject constructor(
         val uris = items.map { Uri.parse(it.uri) }
         val pendingIntent = when (kind) {
             ConsentKind.TRASH -> MediaStore.createTrashRequest(resolver, uris, true)
+
             ConsentKind.RESTORE -> MediaStore.createTrashRequest(resolver, uris, false)
-            ConsentKind.DELETE -> MediaStore.createDeleteRequest(resolver, uris)
+
+            ConsentKind.DELETE, ConsentKind.VAULT_ORIGINALS ->
+                MediaStore.createDeleteRequest(resolver, uris)
         }
         return PendingIntentConsentRequest(kind, items.map { it.id }, pendingIntent)
     }

@@ -37,4 +37,18 @@ class VaultOverviewTest {
         )
         assertEquals(8, overview.needsAttention)
     }
+
+    @Test
+    fun `moves waiting for the location permission need attention`() {
+        val overview = VaultOverview(
+            queued = 2,
+            running = 0,
+            failed = 1,
+            awaitingOriginalDelete = 5,
+            restoring = 0,
+            secured = 0,
+            needsLocationAccess = 2,
+        )
+        assertEquals(8, overview.needsAttention)
+    }
 }

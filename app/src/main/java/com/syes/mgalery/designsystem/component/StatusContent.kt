@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -127,6 +128,29 @@ fun PartialAccessBanner(
     }
 }
 
+/** "N private items are still readable by other apps · Finish securing" (spec D2). */
+@Composable
+fun FinishSecuringBanner(count: Int, onFinish: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                pluralStringResource(R.plurals.vault_finish_securing_message, count, count),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onFinish) {
+                Text(stringResource(R.string.vault_finish_securing_action))
+            }
+        }
+    }
+}
+
 @PreviewLightDark
 @Composable
 private fun NoAccessPreview() {
@@ -137,4 +161,10 @@ private fun NoAccessPreview() {
 @Composable
 private fun PartialAccessBannerPreview() {
     VeilTheme { PartialAccessBanner(onAllowAll = {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun FinishSecuringBannerPreview() {
+    VeilTheme { FinishSecuringBanner(count = 3, onFinish = {}) }
 }

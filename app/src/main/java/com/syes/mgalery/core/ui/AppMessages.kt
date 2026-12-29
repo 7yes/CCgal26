@@ -29,6 +29,12 @@ sealed interface AppMessage {
 
     data object NothingRevealed : AppMessage
 
+    /** "Finish securing" was tapped but nothing can be deleted right now. */
+    data object NothingToFinish : AppMessage
+
+    /** A system dialog was declined. */
+    data object Cancelled : AppMessage
+
     data class UnlockFailed(val message: String) : AppMessage
 
     data class HiddenByPrivateTag(val tagName: String) : AppMessage
@@ -87,6 +93,8 @@ fun AppMessageHost(messages: Flow<AppMessage>, modifier: Modifier = Modifier) {
 private fun AppMessage.text(resources: Resources): String = when (this) {
     AppMessage.NoScreenLock -> resources.getString(R.string.no_screen_lock)
     AppMessage.NothingRevealed -> resources.getString(R.string.message_nothing_revealed)
+    AppMessage.NothingToFinish -> resources.getString(R.string.message_nothing_to_finish)
+    AppMessage.Cancelled -> resources.getString(R.string.trash_cancelled)
     is AppMessage.UnlockFailed -> message
     is AppMessage.HiddenByPrivateTag -> resources.getString(R.string.message_hidden_by_tag, tagName)
 }

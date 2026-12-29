@@ -398,3 +398,82 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   `ALREADY_RESTORING` to resume, `NOT_ELIGIBLE`); `VaultDao.finishRestore(vaultId, newMediaId)`
   completes it (regular tags and favorite onto the new row, no private tags, carried tags of the
   fingerprint forgotten, vault row deleted, returns the file names to delete).
+
+## Amendments (Phase C review, 2026-12-29)
+- **Data loss fixed:** (1) a cancellation after `finishRestore` no longer deletes the restored file:
+  the finish and the file deletions run in `NonCancellable` and clear the attempt's pending row;
+  (2) a cancellation after `commitMoveIn` no longer deletes the committed files (commit in
+  `NonCancellable`, `attempt.committed`), and `VaultOriginals` refuses to request an original unless
+  the copy is intact (item file and thumbnail exist, header authenticates, size equals the vault
+  row's, keys present); (3) `originalUsable` (cancel / `beginRestore`) now also requires
+  `isTrashed = 0`; (4) a singleton `VaultLifecycleLock` is held for the whole silent deletion and
+  the whole `enqueueMoveOut`, and an in-memory registry (10 min TTL) marks the originals of an open
+  consent request: `enqueueMoveOut` returns `VaultMoveOutOutcome(handled, deferred)`; (5)
+  `finishRestore` answers `RE_SECURE` when the vault row has a private tag: the Veil-owned restored
+  file and its index row are removed and `abortRestore` returns the item to SECURED
+  (`MoveOutResult.ReSecured`, not a failure); a private tag the sync carried onto the new row is
+  stripped; (6) any non-cancellation Exception is a failed attempt (`IO_ERROR`, `SecurityException`
+  = `ORIGINAL_UNAVAILABLE`), `runnableJobs` ignores RUNNING jobs at the attempt limit and the worker /
+  recovery turn them into FAILED; (7) an explicit `enqueueMoveOut` for an item already RESTORING
+  resets `restoreAttempts` and `lastError`.
+- **Other:** lock-screen visibility SECRET (channel and notification); `VaultMeta.takenAt` is the
+  original's real `dateTaken` (null when none) and the mover asks `restoreDateTaken` after publish;
+  the banner says "Nothing can be finished right now" and `secureVanishedOriginals()` runs on Home
+  start; `request()` refreshes its candidates first, `ORIGINAL_CHANGED` refreshes once, the restored
+  file is `sync()`ed before the encrypted copy goes, the recovery path schedules with
+  `ExistingWorkPolicy.KEEP`; `VaultSweeper` runs at process start and after each worker pass (never
+  `allowDeleteAll`). The test crash doubles are now `Error`s (a real process death is not catchable).
+- **DECISION FOR THE USER (LOCATION_ACCESS_NEEDED):** without `ACCESS_MEDIA_LOCATION` MediaProvider
+  hands out a redacted copy (GPS stripped, same size) that would verify against itself, and the
+  original would then be deleted. The reader now throws `LocationAccessNeededException`: the job
+  stays QUEUED (not counted, never FAILED) until the permission is granted; with the permission a
+  refusal is an IOException (no silent fallback). Recommended default: require the permission
+  (silently altering the EXIF of the only copy is data alteration). The alternative is to accept the
+  redacted copy for users who deny it. The app asks for the permission with the media permissions;
+  nothing yet explains a move waiting for it (Phase E UI).
+- **Known limitation (check on a real phone, Task 25):** MediaProvider drops DATE_TAKEN when a pending
+  row is published; `restoreDateTaken` updates and reads it back, non-fatally. If updates are ignored
+  the date is not restored (a non-sensitive warning is logged once) and restored screenshots or
+  downloads sort by DATE_ADDED.
+- **Known limitations kept:** an edit that keeps the file size (same fingerprint) after the copy
+  cannot be told from the original (the weak fingerprint): the request refreshes the index but
+  cannot see it; a restore started while the original is unreachable (hidden by a partial grant, in
+  the bin) rightly leaves a duplicate next to it.
+- **Task 17 requirement (coordinator):** tag changes on vault rows must reconcile. Besides reacting to
+  `RemoveTags`, run a reconcile at start and after worker passes that finds vault items whose row has
+  NO private tag and enqueues their move-out, so a deferred (consent dialog open), failed or exhausted
+  restore is never forgotten; also finish a restore when the tag comes back (`ReSecured`).
+- **Results:** `:domain` 90, `:data` 567, `:app` 302 tests, ktlint clean, `assembleDebug` ok. The
+  invariant model gained RESTORING private tags (I1/I4 strict: a restore that drops one fails),
+  bin trashing, same-size edits, location denial and cancellation probes; 150 seeds still pass.
+
+## Amendments (Phase C review, round 2, 2026-12-29)
+- **Request race closed:** `VaultOriginals.request()` holds the `VaultLifecycleLock` for its whole build
+  (refresh, integrity reads, in-flight registration); only then can `enqueueMoveOut` run, and it finds
+  the ids in flight and defers. The worker's silent path, already under the lock, uses
+  `requestWithinLock()` (the lock is not reentrant).
+- **Missing location permission is quiet and visible:** `OriginalReader.canReadOriginals()` is asked at
+  the start of `doWork`; without the permission the pass skips the move-ins (restores still run),
+  shows no foreground notification and asks for no retry. A revoked permission mid-run ends the move-in
+  part of the pass the same way (`WorkStep.NEEDS_LOCATION`). The queued jobs keep
+  `lastError = LOCATION_ACCESS_NEEDED`, are never counted as attempts, and show in
+  `VaultOverview.needsLocationAccess` (part of `needsAttention`, a subset of `queued`). They run again
+  from the recovery at process start, the next explicit enqueue, or **Phase E calling
+  `scheduleIfPending()` right after the user grants the permission** (Task 17/21 UI).
+- **"Never published public" precisely:** the vault row is checked for a private tag at the start of the
+  restore, immediately before `writer.publish`, and inside `finishRestore`. The file is published only
+  if there was no private tag at the last check before publish; a tag added after it is caught at
+  `finishRestore`, which removes the restored copy and re-secures the item (`ReSecured`). A window of a
+  few milliseconds remains in which the restored file is visible to other apps.
+- **DATE_TAKEN evidence:** `restoreDateTaken` returns `DateRestore` (`RESTORED`, `IGNORED`,
+  `NOT_NEEDED`) and `MoveOutResult.Restored.dateRestored` carries it. `VaultCycleRealTest` prints the
+  observed outcome and asserts consistency only. **User-visible limitation:** photos without an EXIF
+  DATE_TAKEN may sort by restore time after "Remove from vault". **Task 25:** read the printed outcome
+  on a real phone, restore a screenshot and a download, check the timeline position.
+- **Smaller:** failures log the exception class name only; `AndroidOriginalReader` no longer wraps a
+  `SecurityException` (it reaches the mover as `ORIGINAL_UNAVAILABLE`); discarding or cleaning a restored
+  row removes its index row in the database only (no MediaStore query, no wait for the sync's mutex).
+- **Task 17 text (reconcile):** `resetRestoreAttempts` runs only from an explicit user action, never
+  from the worker or a reconcile; `VaultMoveOutOutcome.deferred` must be consumed by the reconcile (the
+  deferred item has no private tag and is still ENCRYPTED/SECURED, so the at-start reconcile finds it
+  and asks again once the dialog is over).

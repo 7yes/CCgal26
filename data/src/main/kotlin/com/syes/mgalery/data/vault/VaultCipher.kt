@@ -9,6 +9,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import javax.inject.Inject
 
 /**
@@ -35,13 +36,18 @@ class VaultCipher @Inject constructor(private val keys: VaultKeyProvider) {
     /**
      * Streams [source] into the encrypted file [dest], computing the plaintext SHA-256 and size on
      * the way. Does NOT close [source]. An existing [dest] is replaced (truncated). On failure the
-     * partial [dest] is deleted (also when it pre-existed) and the error is rethrown. The file is synced to disk before returning; no renaming happens here.
+     * partial [dest] is deleted (also when it pre-existed) and the error is rethrown. The file is
+     * synced to disk before returning; no renaming happens here.
+     *
+     * [shouldContinue] is checked before every buffer; when it answers false the partial [dest] is
+     * deleted and a [CancellationException] is thrown (the caller was stopped, e.g. by WorkManager).
      */
     fun encrypt(
         source: InputStream,
         dest: File,
         itemId: Long,
         purpose: Purpose = Purpose.ITEM,
+        shouldContinue: () -> Boolean = { true },
     ): Sealed {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
@@ -54,6 +60,7 @@ class VaultCipher @Inject constructor(private val keys: VaultKeyProvider) {
                 ).use { out ->
                     val buf = ByteArray(BUFFER_SIZE)
                     while (true) {
+                        if (!shouldContinue()) throw CancellationException("Encryption stopped")
                         val n = source.read(buf)
                         if (n < 0) break
                         digest.update(buf, 0, n)

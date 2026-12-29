@@ -30,9 +30,27 @@ import com.syes.mgalery.data.trash.PendingIntentSilentSender
 import com.syes.mgalery.data.trash.RoomTrashRepository
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.data.trash.WorkManagerAutoEmptyScheduler
+import com.syes.mgalery.data.vault.AndroidExternalSpace
 import com.syes.mgalery.data.vault.AndroidKeystoreVaultKeyProvider
+import com.syes.mgalery.data.vault.AndroidMediaStoreWriter
+import com.syes.mgalery.data.vault.AndroidOriginalDetails
+import com.syes.mgalery.data.vault.AndroidOriginalReader
+import com.syes.mgalery.data.vault.AndroidThumbnailMaker
+import com.syes.mgalery.data.vault.ExternalSpace
+import com.syes.mgalery.data.vault.MediaStoreWriter
+import com.syes.mgalery.data.vault.MoveOutProbe
+import com.syes.mgalery.data.vault.MoveProbe
+import com.syes.mgalery.data.vault.NoOpMoveOutProbe
+import com.syes.mgalery.data.vault.NoOpMoveProbe
+import com.syes.mgalery.data.vault.OriginalDetails
+import com.syes.mgalery.data.vault.OriginalReader
 import com.syes.mgalery.data.vault.RoomVaultRepository
+import com.syes.mgalery.data.vault.RoomVaultSweeper
+import com.syes.mgalery.data.vault.ThumbnailMaker
 import com.syes.mgalery.data.vault.VaultKeyProvider
+import com.syes.mgalery.data.vault.VaultMoveScheduler
+import com.syes.mgalery.data.vault.VaultSweeper
+import com.syes.mgalery.data.vault.WorkManagerVaultMoveScheduler
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
 import com.syes.mgalery.domain.repository.AutoEmptyScheduler
 import com.syes.mgalery.domain.repository.LockRepository
@@ -142,4 +160,32 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindVaultKeyProvider(impl: AndroidKeystoreVaultKeyProvider): VaultKeyProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindVaultMoveScheduler(impl: WorkManagerVaultMoveScheduler): VaultMoveScheduler
+
+    @Binds
+    abstract fun bindVaultSweeper(impl: RoomVaultSweeper): VaultSweeper
+
+    @Binds
+    abstract fun bindOriginalReader(impl: AndroidOriginalReader): OriginalReader
+
+    @Binds
+    abstract fun bindThumbnailMaker(impl: AndroidThumbnailMaker): ThumbnailMaker
+
+    @Binds
+    abstract fun bindOriginalDetails(impl: AndroidOriginalDetails): OriginalDetails
+
+    @Binds
+    abstract fun bindMoveProbe(impl: NoOpMoveProbe): MoveProbe
+
+    @Binds
+    abstract fun bindMoveOutProbe(impl: NoOpMoveOutProbe): MoveOutProbe
+
+    @Binds
+    abstract fun bindMediaStoreWriter(impl: AndroidMediaStoreWriter): MediaStoreWriter
+
+    @Binds
+    abstract fun bindExternalSpace(impl: AndroidExternalSpace): ExternalSpace
 }

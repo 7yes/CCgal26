@@ -135,6 +135,11 @@
         <item quantity="other">%d items deleted forever</item>
     </plurals>
     <string name="trash_cancelled">Cancelled</string>
+    <plurals name="vault_finish_securing_message">
+        <item quantity="one">%d private item is still readable by other apps</item>
+        <item quantity="other">%d private items are still readable by other apps</item>
+    </plurals>
+    <string name="vault_finish_securing_action">Finish securing</string>
 
     <!-- Recycle bin -->
     <string name="bin_title">Recycle bin</string>
@@ -202,6 +207,7 @@
     </plurals>
     <string name="unlock_veil_title">Show private items</string>
     <string name="no_screen_lock">Set a screen lock to use Private tags</string>
+    <string name="message_nothing_to_finish">Nothing can be finished right now.</string>
     <string name="message_nothing_revealed">Unlocked. Turn on private tags in Veil Keys to show their items here.</string>
     <string name="message_hidden_by_tag">Hidden by “%1$s”. Turn it on in Veil Keys to see these items.</string>
 

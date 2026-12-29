@@ -5,12 +5,16 @@ import app.cash.turbine.test
 import com.syes.mgalery.data.db.VaultItemState
 import com.syes.mgalery.data.db.VaultJobState
 import com.syes.mgalery.data.db.VeilDatabase
+import com.syes.mgalery.data.sync.MediaSyncer
+import com.syes.mgalery.data.testing.FakeMediaStoreSource
+import com.syes.mgalery.data.testing.InMemorySyncStateStore
 import com.syes.mgalery.data.testing.inMemoryDatabase
 import com.syes.mgalery.data.testing.mediaEntity
 import com.syes.mgalery.data.testing.vaultItemEntity
 import com.syes.mgalery.data.testing.vaultJob
 import com.syes.mgalery.data.testing.vaultMediaEntity
 import com.syes.mgalery.domain.model.VaultOverview
+import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -31,11 +35,28 @@ class RoomVaultRepositoryTest {
 
     private lateinit var db: VeilDatabase
     private lateinit var repository: RoomVaultRepository
+    private val scheduler = FakeVaultMoveScheduler()
 
     @Before
     fun setUp() {
         db = inMemoryDatabase()
-        repository = RoomVaultRepository(db.vaultDao(), VaultStorage(File(tmp.root, "vault")))
+        repository = RoomVaultRepository(
+            db.vaultDao(),
+            VaultStorage(File(tmp.root, "vault")),
+            scheduler,
+            VaultOriginals(
+                db.vaultDao(),
+                db.mediaDao(),
+                MediaSyncer(
+                    FakeMediaStoreSource(),
+                    db.mediaDao(),
+                    InMemorySyncStateStore(),
+                    FakeMediaAccessRepository(),
+                    db.trashDao(),
+                ),
+                RecordingConsentFactory(),
+            ),
+        )
     }
 
     @After
@@ -61,6 +82,19 @@ class RoomVaultRepositoryTest {
     fun `enqueue of nothing creates nothing`() = runTest {
         assertEquals(0, repository.enqueueMoveIn(emptyList()))
         assertTrue(db.vaultDao().jobs().isEmpty())
+        assertEquals(0, scheduler.scheduleCalls)
+    }
+
+    @Test
+    fun `schedules the worker once per call that created jobs`() = runTest {
+        givenOriginals(1, 2)
+
+        repository.enqueueMoveIn(listOf(1, 2))
+        assertEquals(1, scheduler.scheduleCalls)
+
+        // Nothing new: no worker needed.
+        repository.enqueueMoveIn(listOf(1, 2))
+        assertEquals(1, scheduler.scheduleCalls)
     }
 
     @Test

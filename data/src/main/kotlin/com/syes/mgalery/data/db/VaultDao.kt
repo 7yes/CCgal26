@@ -114,8 +114,122 @@ abstract class VaultDao {
     )
     abstract suspend fun startAttempt(originalMediaId: Long, tmpNames: String?, now: Long)
 
+    /**
+     * The jobs a worker has to run, oldest first: QUEUED, and RUNNING ones a crash left behind that
+     * are still under [maxAttempts] (a job that keeps dying must not re-encrypt at every start).
+     */
+    @Query(
+        "SELECT * FROM vault_job WHERE state = 'QUEUED' OR " +
+            "(state = 'RUNNING' AND attempts < :maxAttempts) " +
+            "ORDER BY updatedAt ASC, vaultId DESC",
+    )
+    abstract suspend fun runnableJobs(maxAttempts: Int = VAULT_MAX_ATTEMPTS): List<VaultJobEntity>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM vault_job WHERE state = 'QUEUED' OR " +
+            "(state = 'RUNNING' AND attempts < :maxAttempts))",
+    )
+    protected abstract suspend fun hasRunnableMoveIns(maxAttempts: Int): Boolean
+
+    /** RUNNING jobs a crash left at the attempt limit become FAILED (the UI offers a retry). */
+    @Query(
+        "UPDATE vault_job SET state = 'FAILED', lastError = 'IO_ERROR', updatedAt = :now " +
+            "WHERE state = 'RUNNING' AND attempts >= :maxAttempts",
+    )
+    abstract suspend fun failExhaustedRunning(now: Long, maxAttempts: Int = VAULT_MAX_ATTEMPTS)
+
+    /** Move-ins to run, or a RESTORING item still under [VAULT_MAX_ATTEMPTS] (a crashed one resumes). */
+    suspend fun hasRunnableJobs(): Boolean =
+        hasRunnableMoveIns(VAULT_MAX_ATTEMPTS) || runnableRestores(VAULT_MAX_ATTEMPTS).isNotEmpty()
+
+    /** The RESTORING items a worker still has to run, oldest first, below [maxAttempts]. */
+    @Query(
+        "SELECT * FROM vault_item WHERE state = 'RESTORING' AND restoreAttempts < :maxAttempts " +
+            "ORDER BY createdAt ASC, mediaId DESC",
+    )
+    abstract suspend fun runnableRestores(maxAttempts: Int): List<VaultItemEntity>
+
+    /** Remembers (or with null forgets) the pending MediaStore row of this item's move-out. */
+    @Query("UPDATE vault_item SET restoreUri = :uri WHERE mediaId = :mediaId")
+    abstract suspend fun setRestoreUri(mediaId: Long, uri: String?)
+
+    /**
+     * An EXPLICIT move-out request for an item already RESTORING: a fresh set of attempts. Only
+     * from a user action (`enqueueMoveOut`), NEVER automatically (the worker, the recovery, a
+     * reconcile): the attempt limit is what stops a restore that cannot work from retrying for ever.
+     */
+    @Query(
+        "UPDATE vault_item SET restoreAttempts = 0, lastError = NULL " +
+            "WHERE mediaId = :mediaId AND state = 'RESTORING'",
+    )
+    abstract suspend fun resetRestoreAttempts(mediaId: Long)
+
+    /** A failed move-out attempt: one more attempt counted and the reason kept. */
+    @Query(
+        "UPDATE vault_item SET restoreAttempts = restoreAttempts + 1, lastError = :reason " +
+            "WHERE mediaId = :mediaId AND state = 'RESTORING'",
+    )
+    abstract suspend fun recordRestoreFailure(mediaId: Long, reason: String)
+
+    /** A retryable failure that happened before [startAttempt] still is one attempt. */
+    @Query(
+        "UPDATE vault_job SET attempts = attempts + 1 WHERE originalMediaId = :originalMediaId",
+    )
+    abstract suspend fun countAttempt(originalMediaId: Long)
+
+    /**
+     * The worker was stopped mid-attempt: back to QUEUED, the attempt not counted (being stopped
+     * is not a failure), tmp names forgotten (the files are gone). Only a RUNNING job changes.
+     */
+    @Query(
+        "UPDATE vault_job SET state = 'QUEUED', attempts = MAX(attempts - 1, 0), " +
+            "tmpNames = NULL, updatedAt = :now " +
+            "WHERE originalMediaId = :originalMediaId AND state = 'RUNNING'",
+    )
+    abstract suspend fun requeueStopped(originalMediaId: Long, now: Long)
+
     @Query("DELETE FROM vault_job WHERE originalMediaId = :originalMediaId")
     abstract suspend fun deleteJob(originalMediaId: Long)
+
+    /** True when any vault item exists or a job other than [originalMediaId]'s is journaled. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM vault_item) OR " +
+            "EXISTS(SELECT 1 FROM vault_job WHERE originalMediaId != :originalMediaId)",
+    )
+    abstract suspend fun holdsVaultDataBesides(originalMediaId: Long): Boolean
+
+    /**
+     * The ONE transaction that ends a move-in: for the journal job of [item]'s original, inserts
+     * the vault `media` row [vaultRow] (id = the job's vault id), copies ALL the original's tags
+     * and its favorite onto it, inserts [item], forgets the carried tags of the original's
+     * fingerprint and deletes the job, so the overview never sees the job and the item together
+     * or neither. Idempotent and safe under concurrency (Room serializes transactions): an
+     * existing item with this vault id answers [MoveInCommit.ALREADY_COMMITTED] and changes
+     * nothing. [MoveInCommit.JOB_MISSING] when no job holds this original under this vault id;
+     * [MoveInCommit.ORIGINAL_GONE] when the original's row is gone or has another fingerprint.
+     * Only COMMITTED writes anything. [item] must carry the original's id and fingerprint.
+     */
+    @Transaction
+    open suspend fun commitMoveIn(vaultRow: MediaEntity, item: VaultItemEntity): MoveInCommit {
+        val vaultId = vaultRow.id
+        val originalId = requireNotNull(item.originalMediaId) { "original id required" }
+        val fingerprint = requireNotNull(item.originalFingerprint) { "fingerprint required" }
+        require(vaultId < 0 && vaultRow.isVault && item.mediaId == vaultId) { "not a vault item" }
+        if (item(vaultId) != null) return MoveInCommit.ALREADY_COMMITTED
+        val job = job(originalId)
+        if (job == null || job.vaultId != vaultId) return MoveInCommit.JOB_MISSING
+        if (!originalIndexed(originalId, fingerprint)) return MoveInCommit.ORIGINAL_GONE
+        insertMedia(vaultRow)
+        copyTags(from = originalId, to = vaultId)
+        copyFavorite(from = originalId, to = vaultId)
+        insertItem(item)
+        forgetCarriedTags(fingerprint)
+        deleteJob(originalId)
+        return MoveInCommit.COMMITTED
+    }
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertMedia(row: MediaEntity)
 
     // --- Items
 
@@ -209,7 +323,7 @@ abstract class VaultDao {
         val originalId = item.originalMediaId
         val fingerprint = item.originalFingerprint
         if (item.state != VaultItemState.ENCRYPTED || originalId == null || fingerprint == null ||
-            !originalIndexed(originalId, fingerprint)
+            !originalUsable(originalId, fingerprint)
         ) {
             return CancelResult.NOT_APPLICABLE
         }
@@ -244,7 +358,7 @@ abstract class VaultDao {
                 val originalId = item.originalMediaId
                 val fingerprint = item.originalFingerprint
                 if (originalId != null && fingerprint != null &&
-                    originalIndexed(originalId, fingerprint)
+                    originalUsable(originalId, fingerprint)
                 ) {
                     RestoreStart.USE_CANCEL
                 } else {
@@ -273,6 +387,12 @@ abstract class VaultDao {
         ) {
             return CancelResult.NOT_APPLICABLE
         }
+        // A private tag put on the vault row meanwhile must never be dropped: the restored file
+        // would be public. Nothing is applied; the caller undoes the restore.
+        if (hasPrivateTag(vaultId)) return CancelResult.RE_SECURE
+        // The vault row has no private tag (checked above); one the sync gave the new row by
+        // fingerprint (a carried tag) must not make the restored file private again.
+        removeCarriedPrivateTagsOf(newMediaId)
         removePrivateTagsOfFrom(from = vaultId, to = newMediaId)
         copyRegularTags(from = vaultId, to = newMediaId)
         copyFavoriteIfAbsent(from = vaultId, to = newMediaId)
@@ -282,11 +402,51 @@ abstract class VaultDao {
         return CancelResult(applied = true, fileName = item.fileName, thumbName = item.thumbName)
     }
 
+    /** Whether the row carries any private tag. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = :id AND t.isPrivate = 1)",
+    )
+    abstract suspend fun hasPrivateTag(id: Long): Boolean
+
+    /**
+     * Undoes a move-out that cannot finish because the vault row turned private again
+     * ([CancelResult.RE_SECURE]): the item goes back to SECURED with a clean restore state, the
+     * encrypted copy stays, and the restored row (Veil's own) leaves the index. Only RESTORING.
+     */
+    @Transaction
+    open suspend fun abortRestore(vaultId: Long, restoredMediaId: Long?) {
+        val item = item(vaultId) ?: return
+        if (item.state != VaultItemState.RESTORING) return
+        if (restoredMediaId != null && restoredMediaId > 0) deleteOrdinaryRow(restoredMediaId)
+        resetRestoreAttempts(vaultId)
+        setRestoreUri(vaultId, null)
+        updateItemState(vaultId, VaultItemState.SECURED)
+    }
+
+    @Query("DELETE FROM media WHERE id = :id AND isVault = 0")
+    protected abstract suspend fun deleteOrdinaryRow(id: Long)
+
+    /**
+     * Removes the index row of a restored file Veil itself inserted and already deleted from
+     * MediaStore (a database-only step: no MediaStore query, no wait for the sync's lock).
+     */
+    suspend fun removeIndexRow(id: Long) {
+        if (id > 0) deleteOrdinaryRow(id)
+    }
+
     @Query("SELECT EXISTS(SELECT 1 FROM media WHERE id = :id AND isVault = 0)")
     protected abstract suspend fun isOrdinaryRow(id: Long): Boolean
 
     @Query("SELECT fingerprint FROM media WHERE id = :id")
     protected abstract suspend fun fingerprintOf(id: Long): String?
+
+    @Query(
+        "DELETE FROM media_tags WHERE mediaId = :id AND tagId IN " +
+            "(SELECT c.tagId FROM carried_tags c JOIN tags t ON t.id = c.tagId " +
+            "JOIN media m ON m.fingerprint = c.fingerprint WHERE m.id = :id AND t.isPrivate = 1)",
+    )
+    protected abstract suspend fun removeCarriedPrivateTagsOf(id: Long)
 
     @Query(
         "DELETE FROM media_tags WHERE mediaId = :to AND tagId IN " +
@@ -318,6 +478,17 @@ abstract class VaultDao {
     )
     protected abstract suspend fun originalIndexed(id: Long, fingerprint: String): Boolean
 
+    /**
+     * The original is indexed, the same photo, AVAILABLE and not in the bin: the only case where cancelling keeps
+     * the original as the photo's copy. A hidden row (outside a partial grant) may already be
+     * deleted from MediaStore, so deleting the encrypted copy for it could lose the photo.
+     */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM media WHERE id = :id AND isVault = 0 " +
+            "AND fingerprint = :fingerprint AND isAvailable = 1 AND isTrashed = 0)",
+    )
+    protected abstract suspend fun originalUsable(id: Long, fingerprint: String): Boolean
+
     @Query("DELETE FROM media_tags WHERE mediaId = :id")
     protected abstract suspend fun clearTagsOf(id: Long)
 
@@ -339,14 +510,16 @@ abstract class VaultDao {
     @Query("DELETE FROM media WHERE id = :id")
     protected abstract suspend fun deleteMediaRow(id: Long)
 
-    /** All six overview counts in ONE row: consistent by construction. */
+    /** All overview counts in ONE row: consistent by construction. */
     @Query(
         "SELECT (SELECT COUNT(*) FROM vault_job WHERE state = 'QUEUED') AS queued, " +
             "(SELECT COUNT(*) FROM vault_job WHERE state = 'RUNNING') AS running, " +
             "(SELECT COUNT(*) FROM vault_job WHERE state = 'FAILED') AS failed, " +
             "(SELECT COUNT(*) FROM vault_item WHERE state = 'ENCRYPTED') AS encrypted, " +
             "(SELECT COUNT(*) FROM vault_item WHERE state = 'RESTORING') AS restoring, " +
-            "(SELECT COUNT(*) FROM vault_item WHERE state = 'SECURED') AS secured",
+            "(SELECT COUNT(*) FROM vault_item WHERE state = 'SECURED') AS secured, " +
+            "(SELECT COUNT(*) FROM vault_job WHERE state = 'QUEUED' " +
+            "AND lastError = 'LOCATION_ACCESS_NEEDED') AS needsLocation",
     )
     abstract fun overviewCounts(): Flow<VaultCounts>
 

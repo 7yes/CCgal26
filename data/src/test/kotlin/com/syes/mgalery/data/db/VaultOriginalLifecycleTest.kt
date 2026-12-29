@@ -313,7 +313,7 @@ class VaultOriginalLifecycleTest {
             media.upsert(listOf(vaultMediaEntity(-1), mediaEntity(30)))
             vault.insertItem(vaultItemEntity(-1, VaultItemState.RESTORING))
             val beach = tags.insert(TagEntity(name = "Beach", isPrivate = false))
-            tags.assign(listOf(-1), listOf(beach, 1))
+            tags.assign(listOf(-1), listOf(beach))
             media.addFavorites(listOf(-1), now = 2)
             // The sync already gave the new photo a private tag by fingerprint, and it carries one.
             tags.assign(listOf(30), listOf(1))

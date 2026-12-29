@@ -6,6 +6,7 @@ import com.syes.mgalery.core.privacy.DeviceSecurity
 import com.syes.mgalery.core.privacy.UnlockResult
 import com.syes.mgalery.core.ui.AppMessage
 import com.syes.mgalery.core.ui.AppMessages
+import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.usecase.access.GetMediaAccess
@@ -15,11 +16,16 @@ import com.syes.mgalery.domain.usecase.privacy.LockVeil
 import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import com.syes.mgalery.domain.usecase.privacy.UnlockVeil
+import com.syes.mgalery.domain.usecase.vault.CompleteVaultOriginalsDelete
+import com.syes.mgalery.domain.usecase.vault.ObserveVaultOverview
+import com.syes.mgalery.domain.usecase.vault.RequestVaultOriginalsDelete
+import com.syes.mgalery.domain.usecase.vault.SecureVanishedVaultOriginals
 import com.syes.mgalery.feature.home.HomeContract.Effect
 import com.syes.mgalery.feature.home.HomeContract.Intent
 import com.syes.mgalery.feature.home.HomeContract.State
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -36,6 +42,10 @@ class HomeViewModel @Inject constructor(
     private val deviceSecurity: DeviceSecurity,
     private val appMessages: AppMessages,
     private val getLockCount: GetLockCount,
+    observeVaultOverview: ObserveVaultOverview,
+    private val requestVaultOriginalsDelete: RequestVaultOriginalsDelete,
+    private val completeVaultOriginalsDelete: CompleteVaultOriginalsDelete,
+    private val secureVanishedVaultOriginals: SecureVanishedVaultOriginals,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     private val lockState = observeLockState()
@@ -66,6 +76,21 @@ class HomeViewModel @Inject constructor(
                 reduce { copy(unlocked = unlocked, revealedCount = count) }
             }
             .launchIn(viewModelScope)
+        observeVaultOverview()
+            .onEach { overview ->
+                reduce { copy(pendingOriginals = overview.awaitingOriginalDelete) }
+            }
+            .launchIn(viewModelScope)
+        // Originals that vanished meanwhile need no consent: the banner count drops without a tap.
+        viewModelScope.launch {
+            try {
+                secureVanishedVaultOriginals()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Only a convenience: the next tap or start tries again.
+            }
+        }
     }
 
     override fun handleIntent(intent: Intent) {
@@ -103,6 +128,44 @@ class HomeViewModel @Inject constructor(
             }
 
             is Intent.UnlockFinished -> onUnlockFinished(intent.result)
+
+            Intent.FinishSecuringClicked -> finishSecuring()
+
+            is Intent.OriginalsConsentResult -> onOriginalsConsentResult(intent.granted)
+        }
+    }
+
+    /** The originals' request whose system dialog is up; one at a time, never launched by itself. */
+    private var originalsInFlight: ConsentRequest? = null
+    private var originalsRequesting = false
+
+    private fun finishSecuring() {
+        if (originalsRequesting || originalsInFlight != null) return
+        originalsRequesting = true
+        viewModelScope.launch {
+            try {
+                val request = requestVaultOriginalsDelete()
+                if (request == null) {
+                    // Never a silent no-op: say why nothing happened.
+                    appMessages.post(AppMessage.NothingToFinish)
+                    return@launch
+                }
+                originalsInFlight = request
+                emit(Effect.LaunchConsent(request))
+            } finally {
+                originalsRequesting = false
+            }
+        }
+    }
+
+    private fun onOriginalsConsentResult(granted: Boolean) {
+        val request = originalsInFlight ?: return
+        originalsInFlight = null
+        viewModelScope.launch {
+            // Denied: nothing changes and the banner stays; the user can try again. Approved: the
+            // overview drops the secured ones; any MediaStore kept stay on the banner.
+            completeVaultOriginalsDelete(request, granted)
+            if (!granted) appMessages.post(AppMessage.Cancelled)
         }
     }
 

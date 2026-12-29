@@ -1,5 +1,7 @@
 package com.syes.mgalery.domain.repository
 
+import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.model.VaultOverview
 import kotlinx.coroutines.flow.Flow
 
@@ -10,5 +12,37 @@ interface VaultRepository {
      */
     suspend fun enqueueMoveIn(mediaIds: List<Long>): Int
 
+    /**
+     * Brings the vault items [vaultIds] (negative ids) back into the public gallery and returns how
+     * many were handled. An item whose original was never deleted simply gets its tags and
+     * favorite back on it (nothing is written); a secured one is restored in the background
+     * (restoring a file again is idempotent). Unknown, non-vault and not restorable ids are not
+     * counted. An item whose original is being deleted through a consent dialog still open is
+     * [VaultMoveOutOutcome.deferred], not handled. Asking again for an item already restoring
+     * gives it a fresh set of attempts.
+     */
+    suspend fun enqueueMoveOut(vaultIds: List<Long>): VaultMoveOutOutcome
+
     fun observeOverview(): Flow<VaultOverview>
+
+    /**
+     * The consent request that deletes the ORIGINALS of encrypted items (kind
+     * `ConsentKind.VAULT_ORIGINALS`), at most 500 per request; null when nothing needs deleting.
+     * Items whose original is already gone, or is another photo now, are secured right here and
+     * never part of the request.
+     */
+    suspend fun requestOriginalsDelete(): ConsentRequest?
+
+    /**
+     * Secures the encrypted items whose original is already gone or is another photo, WITHOUT a
+     * request (nothing to ask the user); returns how many became SECURED.
+     */
+    suspend fun secureVanishedOriginals(): Int
+
+    /**
+     * Finishes [request] with the user's answer and returns how many items became SECURED. A
+     * refusal changes nothing (0); after an approval only items whose original MediaStore really
+     * removed are secured, the others stay readable by other apps and encrypted.
+     */
+    suspend fun completeOriginalsDelete(request: ConsentRequest, granted: Boolean): Int
 }

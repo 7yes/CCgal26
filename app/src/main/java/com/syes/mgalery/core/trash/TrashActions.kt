@@ -55,8 +55,13 @@ class TrashActions @Inject constructor(
         if (!granted) return TrashMessage.Cancelled
         return when (request.kind) {
             ConsentKind.TRASH -> TrashMessage.MovedToBin(request.mediaIds)
+
             ConsentKind.RESTORE -> TrashMessage.Restored(request.mediaIds.size)
+
             ConsentKind.DELETE -> TrashMessage.Deleted(request.mediaIds.size)
+
+            // The vault's own flow (Home) completes these; never started here.
+            ConsentKind.VAULT_ORIGINALS -> null
         }
     }
 

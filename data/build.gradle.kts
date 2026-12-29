@@ -20,6 +20,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    testOptions {
+        // The vault notification reads its strings from this module's resources.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 room {
