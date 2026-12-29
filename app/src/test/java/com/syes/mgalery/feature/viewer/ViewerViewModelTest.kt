@@ -3,6 +3,7 @@ package com.syes.mgalery.feature.viewer
 import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.core.vault.VaultDeleter
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaType
@@ -11,11 +12,13 @@ import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.GetMediaPosition
 import com.syes.mgalery.domain.usecase.media.ObservePagedMedia
 import com.syes.mgalery.domain.usecase.media.ToggleFavorite
+import com.syes.mgalery.domain.usecase.vault.DeleteVaultItems
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -42,6 +45,7 @@ class ViewerViewModelTest {
     }
 
     private val trash = FakeTrashRepository()
+    private val vault = FakeVaultRepository()
 
     private fun viewModel(mediaId: Long, type: MediaTypeFilter = MediaTypeFilter.All) =
         ViewerViewModel(
@@ -52,6 +56,7 @@ class ViewerViewModelTest {
             GetMediaPosition(media, revealedTags()),
             ToggleFavorite(media),
             trashActions(trash),
+            VaultDeleter(DeleteVaultItems(vault)),
         )
 
     @Test
@@ -185,15 +190,100 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `delete of a vault item never reaches the trash`() = runTest {
-        val vault = mediaItem(-1, isVault = true)
-        media.items.value = listOf(vault)
+    fun `delete of a vault item asks first and never reaches the trash`() = runTest {
+        val item = mediaItem(-1, isVault = true)
+        media.items.value = listOf(item)
         val viewModel = viewModel(-1)
         viewModel.effects.test {
-            viewModel.onIntent(Intent.DeleteClicked(vault))
-            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            viewModel.onIntent(Intent.DeleteClicked(item))
             expectNoEvents()
         }
+        assertEquals(-1L, viewModel.state.value.confirmDeleteId)
+        assertTrue(vault.deleteCalls.isEmpty())
+        assertTrue(trash.completed.isEmpty())
+    }
+
+    @Test
+    fun `dismissing the question deletes nothing`() = runTest {
+        val item = mediaItem(-1, isVault = true)
+        media.items.value = listOf(item)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.DeleteClicked(item))
+
+        viewModel.onIntent(Intent.VaultDeleteDismissed)
+        viewModel.onIntent(Intent.VaultDeleteConfirmed)
+
+        assertEquals(null, viewModel.state.value.confirmDeleteId)
+        assertTrue(vault.deleteCalls.isEmpty())
+    }
+
+    @Test
+    fun `confirming erases the item for good once and says so`() = runTest {
+        val item = mediaItem(-1, isVault = true)
+        media.items.value = listOf(item)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.DeleteClicked(item))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultDeleteConfirmed)
+            viewModel.onIntent(Intent.VaultDeleteConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.VaultDeleted(1)), awaitItem())
+            expectNoEvents()
+        }
+
+        assertEquals(listOf(listOf(-1L)), vault.deleteCalls)
+        assertEquals(null, viewModel.state.value.confirmDeleteId)
+    }
+
+    @Test
+    fun `an item still being secured is kept and the viewer says so`() = runTest {
+        val item = mediaItem(-1, isVault = true)
+        media.items.value = listOf(item)
+        vault.busyIds = setOf(-1L)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.DeleteClicked(item))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultDeleteConfirmed)
+            assertEquals(
+                Effect.ShowMessage(TrashMessage.VaultDeleted(deleted = 0, kept = 1)),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `a failed delete is reported and an already deleted one is silent`() = runTest {
+        val item = mediaItem(-1, isVault = true)
+        media.items.value = listOf(item)
+        vault.failingIds = setOf(-1L)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.DeleteClicked(item))
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultDeleteConfirmed)
+            assertEquals(
+                Effect.ShowMessage(TrashMessage.VaultDeleted(deleted = 0, failed = 1)),
+                awaitItem(),
+            )
+            vault.failingIds = emptySet()
+            vault.deleted += -1L
+            viewModel.onIntent(Intent.DeleteClicked(item))
+            viewModel.onIntent(Intent.VaultDeleteConfirmed)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `an ordinary delete still goes to the bin without a question`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteClicked(media.items.value[1]))
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(2L))),
+                awaitItem(),
+            )
+        }
+        assertEquals(null, viewModel.state.value.confirmDeleteId)
     }
 
     @Test

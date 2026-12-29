@@ -6,6 +6,7 @@ import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.core.vault.VaultDeleter
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
@@ -38,6 +39,7 @@ class ViewerViewModel @AssistedInject constructor(
     getMediaPosition: GetMediaPosition,
     private val toggleFavorite: ToggleFavorite,
     private val trashActions: TrashActions,
+    private val vaultDeleter: VaultDeleter,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** Same order as the grid; the first page loads around the opened picture. */
@@ -74,12 +76,24 @@ class ViewerViewModel @AssistedInject constructor(
 
             is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
 
-            // The pager drops the picture when Room invalidates; the last one closes the viewer.
-            // Vault items are deleted through plan Task 18 (no bin); until then never trashed.
+            // The pager drops the picture when Room invalidates; the last one closes the viewer. A
+            // vault item is erased for good after a confirmation (no bin, no Undo, Task 18): the
+            // pager then lands on the neighbouring picture, or the viewer closes when none is left.
             is Intent.DeleteClicked -> if (intent.media.isVault) {
-                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
+                reduce { copy(confirmDeleteId = intent.media.id) }
             } else {
                 launchConsent { trashActions.moveToTrash(listOf(intent.media.id)) }
+            }
+
+            Intent.VaultDeleteDismissed -> reduce { copy(confirmDeleteId = null) }
+
+            Intent.VaultDeleteConfirmed -> {
+                // Cleared first, so a double tap deletes once.
+                val id = currentState.confirmDeleteId ?: return
+                reduce { copy(confirmDeleteId = null) }
+                viewModelScope.launch {
+                    vaultDeleter.delete(listOf(id)).message?.let { emit(Effect.ShowMessage(it)) }
+                }
             }
 
             is Intent.ConsentResult -> viewModelScope.launch {

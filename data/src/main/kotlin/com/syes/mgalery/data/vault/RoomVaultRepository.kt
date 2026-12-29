@@ -1,15 +1,20 @@
 package com.syes.mgalery.data.vault
 
+import android.util.Log
+import com.syes.mgalery.data.db.ItemDeletion
 import com.syes.mgalery.data.db.RestoreStart
 import com.syes.mgalery.data.db.VAULT_MAX_ATTEMPTS
 import com.syes.mgalery.data.db.VaultDao
 import com.syes.mgalery.data.db.VaultJobSeed
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.VaultDeleteOutcome
 import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.model.VaultOverview
 import com.syes.mgalery.domain.repository.VaultRepository
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -20,8 +25,17 @@ class RoomVaultRepository @Inject constructor(
     private val storage: VaultStorage,
     private val scheduler: VaultMoveScheduler,
     private val originals: VaultOriginals,
+    private val gate: VaultGate,
 ) : VaultRepository,
     VaultReconciler {
+
+    /** For tests that do not exercise the gate: it is open. */
+    internal constructor(
+        dao: VaultDao,
+        storage: VaultStorage,
+        scheduler: VaultMoveScheduler,
+        originals: VaultOriginals,
+    ) : this(dao, storage, scheduler, originals, VaultGate { true })
 
     // Name allocation checks the disk (`VaultStorage.newName`): off the caller's thread.
     override suspend fun enqueueMoveIn(mediaIds: List<Long>): Int = withContext(Dispatchers.IO) {
@@ -121,6 +135,68 @@ class RoomVaultRepository @Inject constructor(
         return if (ids.isEmpty()) VaultMoveOutOutcome(0) else moveOut(ids, explicit = true)
     }
 
+    /**
+     * Permanent deletion (spec §5.4). Needs the gate open (checked again once the lock is ours:
+     * the gate may close while waiting) and the vault lifecycle lock, so it never interleaves with
+     * a move-out's cancel or the silent deletion of originals. Per item, one transaction decides
+     * (only SECURED goes: an ENCRYPTED item's original is still readable by other apps and a
+     * RESTORING one is mid-flight) and deletes the rows FIRST; the files follow. A crash in between
+     * leaves orphan ciphertext the sweeper removes, never a row without files. The step is not
+     * cancellable: a cancelled caller must not strand the files.
+     */
+    override suspend fun deleteItems(vaultIds: List<Long>): VaultDeleteOutcome =
+        withContext(Dispatchers.IO) {
+            val ids = vaultIds.filter { it < 0 }.distinct()
+            if (ids.isEmpty()) return@withContext VaultDeleteOutcome(0)
+            if (!gate.isOpen()) return@withContext VaultDeleteOutcome.LOCKED
+            val outcome = originals.withLifecycleLock {
+                if (!gate.isOpen()) return@withLifecycleLock VaultDeleteOutcome.LOCKED
+                var deleted = 0
+                var busy = 0
+                var failed = 0
+                for (id in ids) {
+                    // One failing item (database, I/O) must not hide what the others did.
+                    try {
+                        withContext(NonCancellable) {
+                            val result = dao.deleteSecuredItem(id)
+                            when (result.result) {
+                                ItemDeletion.Result.DELETED -> {
+                                    deleteFilesQuietly(result.fileName, result.thumbName)
+                                    deleted++
+                                }
+
+                                ItemDeletion.Result.BUSY -> busy++
+
+                                ItemDeletion.Result.MISSING -> Unit
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Couldn't delete a vault item (${e.javaClass.simpleName})")
+                        failed++
+                    }
+                }
+                VaultDeleteOutcome(deleted = deleted, busy = busy, failed = failed)
+            }
+            // Outside the transaction and the lock: the deleted rows' folder, date and fingerprint
+            // would otherwise linger in the write-ahead log (same as VaultOriginals).
+            if (outcome.deleted > 0) dao.scrubWal()
+            outcome
+        }
+
+    /** The rows are gone already: a file that cannot be removed is left to the sweeper. */
+    private fun deleteFilesQuietly(vararg names: String?) {
+        for (name in names) {
+            if (name == null) continue
+            try {
+                storage.delete(name)
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't delete a vault file (${e.javaClass.simpleName})")
+            }
+        }
+    }
+
     override suspend fun restoredIfTagDeleted(tagId: Long): Int =
         dao.countLosingLastPrivateTag(tagId)
 
@@ -146,4 +222,8 @@ class RoomVaultRepository @Inject constructor(
 
     override suspend fun completeOriginalsDelete(request: ConsentRequest, granted: Boolean): Int =
         originals.complete(request, granted)
+
+    private companion object {
+        const val TAG = "VaultRepository"
+    }
 }

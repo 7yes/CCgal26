@@ -165,6 +165,40 @@
     </plurals>
     <string name="vault_stalled_action">Try again</string>
 
+    <!-- Delete from the vault: permanent, no Recycle bin, no undo -->
+    <plurals name="vault_deleted">
+        <item quantity="one">%d private item deleted permanently</item>
+        <item quantity="other">%d private items deleted permanently</item>
+    </plurals>
+    <plurals name="vault_delete_kept">
+        <item quantity="one">%d private item is still being secured or restored and was kept</item>
+        <item quantity="other">%d private items are still being secured or restored and were kept</item>
+    </plurals>
+    <plurals name="vault_delete_failed_count">
+        <item quantity="one">%d private item couldn\'t be deleted</item>
+        <item quantity="other">%d private items couldn\'t be deleted</item>
+    </plurals>
+    <string name="vault_delete_failed">Couldn\'t delete private items</string>
+    <plurals name="vault_delete_title">
+        <item quantity="one">Delete %d private item permanently?</item>
+        <item quantity="other">Delete %d private items permanently?</item>
+    </plurals>
+    <string name="vault_delete_body">The encrypted copy is erased from Veil. This can\'t be undone, and it won\'t go to the Recycle bin.</string>
+    <plurals name="vault_delete_mixed_title">
+        <item quantity="one">Delete %d item?</item>
+        <item quantity="other">Delete %d items?</item>
+    </plurals>
+    <plurals name="vault_delete_mixed_bin">
+        <item quantity="one">%d item will move to the Recycle bin. You can undo this.</item>
+        <item quantity="other">%d items will move to the Recycle bin. You can undo this.</item>
+    </plurals>
+    <plurals name="vault_delete_mixed_private">
+        <item quantity="one">%d private item will be deleted permanently. This can\'t be undone.</item>
+        <item quantity="other">%d private items will be deleted permanently. This can\'t be undone.</item>
+    </plurals>
+    <string name="vault_delete_action">Delete</string>
+    <string name="vault_delete_action_permanent">Delete permanently</string>
+
     <!-- Recycle bin -->
     <string name="bin_title">Recycle bin</string>
     <string name="bin_hint">Emptied when you leave Veil</string>

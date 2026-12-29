@@ -46,7 +46,13 @@ import org.robolectric.RobolectricTestRunner
  * - I7 no private tag is carried for a vault or restored fingerprint, and nothing but an explicit
  *   enqueue ever creates a job;
  * - I8 every Failed or Stopped result leaves the original, the encrypted copy and the files as
- *   they were (no new files, nothing partial).
+ *   they were (no new files, nothing partial);
+ * - I9 a reconcile never lowers the attempts of a RESTORING item; I10 an original is never deleted
+ *   for an item without a private tag;
+ * - I11 an item the user deleted for good is gone from every table and never comes back, and no
+ *   file of it survives the deletion or (after a crash between rows and files) the next sweep;
+ * - I12 an item still being secured or restored is never deleted (the delete is refused, nothing
+ *   changes).
  *
  * A failure reports the seed and the full operation log, so it can be replayed by that seed.
  */
@@ -442,6 +448,72 @@ class VaultInvariantTest {
         }
     }
 
+    // --- Delete from the vault (Task 18)
+
+    @Test
+    fun `deleting a secured item keeps every invariant and removes its files`() {
+        val w = world(listOf(2_500, 2_600))
+        runBlocking {
+            val (first, second) = secureTwo(w)
+
+            w.deleteVaultItem(first)
+            w.check("after the delete")
+
+            assertEquals(setOf(second), w.observe().items.keys)
+            assertEquals(1, w.names("items").size)
+            assertEquals(1, w.names("thumbs").size)
+        }
+    }
+
+    @Test
+    fun `a delete that dies after the rows leaves files only the sweep removes`() {
+        val w = world(listOf(2_500, 2_600))
+        runBlocking {
+            val (first, _) = secureTwo(w)
+
+            w.deleteVaultItem(first, dieAfterRows = true)
+            w.check("after the crash")
+            assertEquals(2, w.names("items").size)
+
+            w.sweepAfterJump()
+            w.check("after the sweep")
+            assertEquals(1, w.names("items").size)
+            assertEquals(1, w.names("thumbs").size)
+        }
+    }
+
+    @Test
+    fun `deleting an item being restored is refused and the restore still finishes`() {
+        val w = world(listOf(2_500))
+        runBlocking {
+            val vaultId = secure(w, 1)
+            w.dao.beginRestore(vaultId)
+
+            w.deleteVaultItem(vaultId)
+            w.check("after the refused delete")
+
+            assertEquals("RESTORING", w.observe().items.getValue(vaultId).state)
+            assertTrue(w.runMoveOut(vaultId, null) is MoveOutResult.Restored)
+            w.check("after the restore")
+        }
+    }
+
+    @Test
+    fun `deleting an item still being secured is refused`() {
+        val w = world(listOf(2_500))
+        runBlocking {
+            w.explicit += 1
+            w.repo.enqueueMoveIn(listOf(1))
+            val vaultId = (w.runMoveIn(1, null) as MoveInResult.Committed).vaultId
+            assertEquals("ENCRYPTED", w.observe().items.getValue(vaultId).state)
+
+            w.deleteVaultItem(vaultId)
+            w.check("after the refused delete")
+
+            assertEquals("ENCRYPTED", w.observe().items.getValue(vaultId).state)
+        }
+    }
+
     // --- Helpers
 
     /** Moves photo [id] in, deletes its original with consent: a SECURED item. Returns its vault id. */
@@ -454,6 +526,19 @@ class VaultInvariantTest {
         assertEquals("SECURED", item.state)
         w.check("secured")
         return item.vaultId
+    }
+
+    /** Photos 1 and 2 moved in and their originals deleted with consent: two SECURED items. */
+    private suspend fun secureTwo(w: World): Pair<Long, Long> {
+        w.explicit += listOf(1L, 2L)
+        w.repo.enqueueMoveIn(listOf(1, 2))
+        assertTrue(w.runMoveIn(1, null) is MoveInResult.Committed)
+        assertTrue(w.runMoveIn(2, null) is MoveInResult.Committed)
+        w.grantAll()
+        val items = w.observe().items.values.sortedByDescending { it.vaultId }
+        assertEquals(listOf("SECURED", "SECURED"), items.map { it.state })
+        w.check("two secured")
+        return items[0].vaultId to items[1].vaultId
     }
 
     private fun sql(w: World, statement: String) =

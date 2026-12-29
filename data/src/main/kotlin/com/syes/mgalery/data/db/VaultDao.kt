@@ -524,6 +524,36 @@ abstract class VaultDao {
     @Query("DELETE FROM media WHERE id = :id")
     protected abstract suspend fun deleteMediaRow(id: Long)
 
+    /**
+     * The DAO step of "Delete from the vault" (permanent, no bin): for a SECURED item, in one
+     * transaction deletes its `media` row (the item, its tags and its favorite cascade) and any
+     * journal job still naming its vault id; the caller deletes the returned files AFTER this
+     * commits (a crash in between leaves orphan ciphertext for the sweeper, never a row without
+     * files). Only SECURED goes: an ENCRYPTED item's original is still in MediaStore (deleting the
+     * copy would turn the original visible again) and a RESTORING one is mid-flight, both answer
+     * [ItemDeletion.BUSY] and change nothing. No item: a stray vault `media` row without one is
+     * removed too and the answer is [ItemDeletion.MISSING] (idempotent).
+     */
+    @Transaction
+    open suspend fun deleteSecuredItem(vaultId: Long): ItemDeletion {
+        require(vaultId < 0) { "not a vault id" }
+        val item = item(vaultId)
+        if (item == null) {
+            deleteStrayVaultRow(vaultId)
+            return ItemDeletion.MISSING
+        }
+        if (item.state != VaultItemState.SECURED) return ItemDeletion.BUSY
+        deleteJobsOfVaultId(vaultId)
+        deleteMediaRow(vaultId)
+        return ItemDeletion(ItemDeletion.Result.DELETED, item.fileName, item.thumbName)
+    }
+
+    @Query("DELETE FROM vault_job WHERE vaultId = :vaultId")
+    protected abstract suspend fun deleteJobsOfVaultId(vaultId: Long)
+
+    @Query("DELETE FROM media WHERE id = :id AND isVault = 1")
+    protected abstract suspend fun deleteStrayVaultRow(id: Long)
+
     /** All overview counts in ONE row: consistent by construction. */
     @Query(
         "SELECT (SELECT COUNT(*) FROM vault_job WHERE state = 'QUEUED') AS queued, " +

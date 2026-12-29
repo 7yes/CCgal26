@@ -28,13 +28,19 @@ class ObserveTrashCount @Inject constructor(
 }
 
 class RequestMoveToTrash @Inject constructor(private val repository: TrashRepository) {
-    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? =
-        if (mediaIds.isEmpty()) null else repository.requestTrash(mediaIds.toList())
+    /** MediaStore ids only: a vault id (negative) is never part of a bin request. */
+    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? {
+        val ids = mediaIds.filter { it > 0 }
+        return if (ids.isEmpty()) null else repository.requestTrash(ids)
+    }
 }
 
 class RequestRestore @Inject constructor(private val repository: TrashRepository) {
-    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? =
-        if (mediaIds.isEmpty()) null else repository.requestRestore(mediaIds.toList())
+    /** MediaStore ids only: a vault id (negative) is never part of a bin request. */
+    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? {
+        val ids = mediaIds.filter { it > 0 }
+        return if (ids.isEmpty()) null else repository.requestRestore(ids)
+    }
 }
 
 class RequestRestoreAll @Inject constructor(
@@ -47,8 +53,11 @@ class RequestRestoreAll @Inject constructor(
 }
 
 class RequestDeleteForever @Inject constructor(private val repository: TrashRepository) {
-    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? =
-        if (mediaIds.isEmpty()) null else repository.requestDelete(mediaIds.toList())
+    /** MediaStore ids only: a vault id (negative) is never part of a bin request. */
+    suspend operator fun invoke(mediaIds: Collection<Long>): ConsentRequest? {
+        val ids = mediaIds.filter { it > 0 }
+        return if (ids.isEmpty()) null else repository.requestDelete(ids)
+    }
 }
 
 class RequestEmptyTrash @Inject constructor(

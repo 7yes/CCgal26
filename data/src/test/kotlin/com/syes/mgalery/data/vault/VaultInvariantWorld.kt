@@ -24,6 +24,7 @@ import com.syes.mgalery.data.testing.videoRow
 import com.syes.mgalery.data.trash.ConsentRequestFactory
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.domain.model.MediaAccess
+import com.syes.mgalery.domain.model.VaultDeleteOutcome
 import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
@@ -571,6 +572,9 @@ class World(
     )
     private val everItems = HashSet<Long>()
 
+    /** Vault ids the user deleted for good (Task 18): gone for ever, never to come back. */
+    private val deletedVaultIds = TreeSet<Long>()
+
     private fun observeLegality(where: String) {
         val cur = observe()
         val prev = legalityPrev
@@ -626,7 +630,7 @@ class World(
             }
         }
         for (vid in prev.items.keys - cur.items.keys) {
-            if (prev.items.getValue(vid).state == "SECURED") {
+            if (prev.items.getValue(vid).state == "SECURED" && vid !in deletedVaultIds) {
                 violation("I6 SECURED item $vid vanished ($where)")
             }
             if (vid in cur.mediaIds) violation("I6 item $vid gone but its vault row stays ($where)")
@@ -680,7 +684,7 @@ class World(
     }
 
     suspend fun randomOp() {
-        when (rnd.nextInt(100)) {
+        when (rnd.nextInt(106)) {
             in 0..11 -> guarded("enqueue") { opEnqueue() }
 
             in 12..23 -> guarded("runJob") { opRunJob(null) }
@@ -715,6 +719,8 @@ class World(
             in 94..96 -> guarded("condition") { opCondition() }
 
             in 97..98 -> guarded("reconcile") { opReconcile() }
+
+            in 100..105 -> guarded("delete") { opDelete() }
 
             else -> guarded("sweep48h") { sweepAfterJump() }
         }
@@ -982,14 +988,78 @@ class World(
     private suspend fun markDuplicatesOfReconcile() {
         val before = observe()
         for (p in photos) {
-            if (!p.tracked || p.tags.any { it in privateTags } || p.bytes == null) continue
+            if (p.bytes == null) continue
             val item = before.items.values.firstOrNull { vaultToPhoto[it.vaultId] === p }
             if (item == null || item.state == "RESTORING") continue
+            // The row's own tags decide (an untracked photo has no model tags): a private one stays.
+            if (hasPrivateTag(item.vaultId)) continue
             val usable = query(
                 "SELECT id FROM media WHERE id = ${p.id} AND isAvailable = 1 AND isTrashed = 0",
             ) { it.lng("id") }.isNotEmpty()
             if (!usable) p.duplicateOk = true
         }
+    }
+
+    /**
+     * Task 18, "Delete from the vault": the user permanently deletes one vault item. A SECURED one
+     * is gone with its files, rows, tags and favorite (I11); a quarter of those deletions die
+     * right after the transaction, before the files go (the sweep must clean them, I3). An item
+     * still being secured or restored is refused and untouched (I12: a restore in flight is never
+     * deleted).
+     */
+    private suspend fun opDelete() {
+        val snap = observe()
+        val item =
+            snap.items.values.toList().let { if (it.isEmpty()) null else it[rnd.nextInt(it.size)] }
+                ?: return log("  nothing to delete")
+        deleteVaultItem(item.vaultId, dieAfterRows = item.state == "SECURED" && rnd.nextInt(4) == 0)
+    }
+
+    /** One user deletion of [vid], proving I11 / I12; [dieAfterRows] kills the process before the files go. */
+    suspend fun deleteVaultItem(vid: Long, dieAfterRows: Boolean = false) {
+        val item = observe().items.getValue(vid)
+        val owner = vaultToPhoto[vid]
+        if (dieAfterRows) {
+            val result = dao.deleteSecuredItem(vid)
+            log("  delete($vid) died after the rows: ${result.result}")
+            deletedVaultIds += vid
+            forgetOwner(owner)
+            restart()
+            return
+        }
+        val outcome = repo.deleteItems(listOf(vid))
+        log("  delete($vid, ${item.state}) -> $outcome")
+        val after = observe()
+        if (item.state == "SECURED") {
+            if (outcome != VaultDeleteOutcome(deleted = 1)) {
+                violation("I11 deleting the secured item $vid answered $outcome")
+            }
+            deletedVaultIds += vid
+            val files = fs().keys
+            if ("items/${item.fileName}" in files) violation("I11 the file of item $vid survives")
+            if (item.thumbName != null && "thumbs/${item.thumbName}" in files) {
+                violation("I11 the thumbnail of item $vid survives")
+            }
+            forgetOwner(owner)
+        } else {
+            if (outcome != VaultDeleteOutcome(deleted = 0, busy = 1)) {
+                violation("I12 deleting the ${item.state} item $vid answered $outcome")
+            }
+            val now = after.items[vid] ?: violation("I12 an in-flight item $vid was deleted")
+            if (now.state !=
+                item.state
+            ) {
+                violation("I12 deleting changed ${item.state} to ${now.state}")
+            }
+            if (vid !in after.mediaIds) violation("I12 the row of in-flight item $vid is gone")
+            if (!verifyItem(now)) violation("I12 the copy of in-flight item $vid was damaged")
+        }
+    }
+
+    /** The user chose to lose this content: it is no longer protected. */
+    private fun forgetOwner(p: Photo?) {
+        p?.protectedHash = null
+        p?.vaultHash = null
     }
 
     private suspend fun opRunOut(stopAfter: Int?) {
@@ -1291,6 +1361,28 @@ class World(
         checkTags(snap)
         checkVisible(snap)
         checkCarried()
+        checkDeleted(snap)
+    }
+
+    /** I11: what the user deleted for good is gone from every table and never comes back. */
+    private fun checkDeleted(snap: Snap) {
+        for (vid in deletedVaultIds) {
+            if (vid in snap.items) violation("I11 deleted item $vid came back")
+            if (vid in snap.mediaIds) violation("I11 the media row of deleted item $vid came back")
+            if (query("SELECT 1 FROM media_tags WHERE mediaId = $vid") { 1 }.isNotEmpty()) {
+                violation("I11 tags of deleted item $vid survive")
+            }
+            if (query("SELECT 1 FROM favorites WHERE mediaId = $vid") { 1 }.isNotEmpty()) {
+                violation("I11 the favorite of deleted item $vid survives")
+            }
+            if (snap.jobs.values.any { it.vaultId == vid }) {
+                violation("I11 a journal job for deleted item $vid survives")
+            }
+        }
+        val strayTags = query(
+            "SELECT 1 FROM media_tags WHERE mediaId < 0 AND mediaId NOT IN (SELECT id FROM media)",
+        ) { 1 }
+        if (strayTags.isNotEmpty()) violation("I11 tags point at a vault row that is gone")
     }
 
     /** Model updates that follow what the pipeline did: a commit, a restore. */

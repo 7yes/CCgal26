@@ -4,6 +4,7 @@ import com.syes.mgalery.core.mvi.UiEffect
 import com.syes.mgalery.core.mvi.UiIntent
 import com.syes.mgalery.core.mvi.UiState
 import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaTypeFilter
 import com.syes.mgalery.domain.model.ShareItem
@@ -16,6 +17,11 @@ object GridContract {
         val selection: Set<Long> = emptySet(),
         /** The All / Photos / Videos chip; kept in memory only (not persisted). */
         val type: MediaTypeFilter = MediaTypeFilter.All,
+        /**
+         * Set while the user is asked to confirm a delete that includes vault items (permanent, no
+         * bin, no Undo); an ordinary-only delete needs no confirmation.
+         */
+        val confirmDelete: DeleteConfirm? = null,
     ) : UiState {
         val selecting: Boolean get() = selection.isNotEmpty()
     }
@@ -37,6 +43,10 @@ object GridContract {
         data object TagSelected : Intent
         data object FavoriteSelected : Intent
         data object DeleteSelected : Intent
+
+        /** The confirmation of a delete that includes vault items was accepted / dismissed. */
+        data object DeleteConfirmed : Intent
+        data object DeleteDismissed : Intent
 
         /** The system consent dialog (or MANAGE_MEDIA) answered. */
         data class ConsentResult(val granted: Boolean) : Intent

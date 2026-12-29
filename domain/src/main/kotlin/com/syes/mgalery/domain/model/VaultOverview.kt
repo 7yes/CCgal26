@@ -78,3 +78,23 @@ data class VaultStatus(
  * (`VaultCoordinator.reconcile`) finds the vault items without a private tag and asks again.
  */
 data class VaultMoveOutOutcome(val handled: Int, val deferred: Int = 0)
+
+/**
+ * What deleting vault items for good did. [deleted] items are gone (encrypted files, thumbnail,
+ * index row, tags, favorite); [busy] were refused because they are in flight (still being secured,
+ * or being restored): nothing of those changed, the user may try again once the move is over.
+ * [locked]: the vault gate was closed, nothing was deleted.
+ */
+data class VaultDeleteOutcome(
+    val deleted: Int,
+    val busy: Int = 0,
+    val locked: Boolean = false,
+    /** Items whose deletion failed unexpectedly (I/O, database): the rest of the call still went. */
+    val failed: Int = 0,
+) {
+    val changedAnything: Boolean get() = deleted > 0
+
+    companion object {
+        val LOCKED = VaultDeleteOutcome(deleted = 0, locked = true)
+    }
+}

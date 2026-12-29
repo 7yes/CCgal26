@@ -126,6 +126,29 @@ data class CancelResult(
     }
 }
 
+/** Outcome of `VaultDao.deleteSecuredItem`: [result], and the files to delete once it is DELETED. */
+data class ItemDeletion(
+    val result: Result,
+    val fileName: String? = null,
+    val thumbName: String? = null,
+) {
+    enum class Result {
+        /** The rows are gone; the caller deletes the named files. */
+        DELETED,
+
+        /** ENCRYPTED (its original is still readable elsewhere) or RESTORING: nothing changed. */
+        BUSY,
+
+        /** No such item (already deleted): nothing changed. */
+        MISSING,
+    }
+
+    companion object {
+        val BUSY = ItemDeletion(Result.BUSY)
+        val MISSING = ItemDeletion(Result.MISSING)
+    }
+}
+
 /** Every count of the vault overview, read in ONE query so they are always consistent. */
 data class VaultCounts(
     val queued: Int,

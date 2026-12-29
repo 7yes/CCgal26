@@ -5,6 +5,8 @@ import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.core.vault.DeleteConfirm
+import com.syes.mgalery.core.vault.VaultDeleter
 import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.LockState
@@ -20,6 +22,7 @@ import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.testing.mediaItem
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.media.FilterVisible
@@ -30,6 +33,7 @@ import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
+import com.syes.mgalery.domain.usecase.vault.DeleteVaultItems
 import com.syes.mgalery.feature.grid.GridContract.Effect
 import com.syes.mgalery.feature.grid.GridContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -43,6 +47,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +68,7 @@ class GridViewModelTest {
     private val lock = FakeLockRepository()
     private val selection = FakeRevealSelectionRepository()
     private val tags = FakeTagRepository()
+    private val vault = FakeVaultRepository()
 
     private fun viewModel(
         mediaRepository: MediaRepository = media,
@@ -75,6 +81,7 @@ class GridViewModelTest {
         ToggleFavorite(mediaRepository),
         GetShareItems(mediaRepository, revealed),
         trashActions(trash),
+        VaultDeleter(DeleteVaultItems(vault)),
         clock,
         ObserveLockState(lock),
         FilterVisible(mediaRepository, revealed),
@@ -101,17 +108,218 @@ class GridViewModelTest {
     }
 
     @Test
-    fun `deleting a selection with a vault item never reaches the trash`() = runTest {
+    fun `deleting a selection with a vault item asks first and runs nothing`() = runTest {
         withVaultItem()
         val viewModel = viewModel()
         viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
 
         viewModel.effects.test {
             viewModel.onIntent(Intent.DeleteSelected)
-            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
             expectNoEvents()
         }
+
+        assertEquals(DeleteConfirm(ordinary = 1, vault = 1), viewModel.state.value.confirmDelete)
+        assertTrue(vault.deleteCalls.isEmpty())
         assertEquals(setOf(2L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `dismissing the confirmation deletes nothing and keeps the selection`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.onIntent(Intent.DeleteDismissed)
+        viewModel.onIntent(Intent.DeleteConfirmed)
+
+        assertNull(viewModel.state.value.confirmDelete)
+        assertTrue(vault.deleteCalls.isEmpty())
+        assertEquals(setOf(-1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `confirming a vault-only delete erases for good, never touches the bin`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.VaultDeleted(1)), awaitItem())
+            expectNoEvents()
+        }
+
+        assertEquals(listOf(listOf(-1L)), vault.deleteCalls)
+        assertTrue(viewModel.state.value.selection.isEmpty())
+        assertNull(viewModel.state.value.confirmDelete)
+        assertTrue(trash.completed.isEmpty())
+    }
+
+    @Test
+    fun `a double tap on confirm deletes once`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.onIntent(Intent.DeleteConfirmed)
+        viewModel.onIntent(Intent.DeleteConfirmed)
+
+        assertEquals(listOf(listOf(-1L)), vault.deleteCalls)
+    }
+
+    @Test
+    fun `a mixed selection is split vault ones erased and ordinary ones sent to the bin`() =
+        runTest {
+            withVaultItem()
+            val viewModel = viewModel()
+            viewModel.onIntent(Intent.SelectionChanged(setOf(2L, 3L, -1L)))
+            viewModel.onIntent(Intent.DeleteSelected)
+
+            viewModel.effects.test {
+                viewModel.onIntent(Intent.DeleteConfirmed)
+                assertEquals(Effect.ShowMessage(TrashMessage.VaultDeleted(1)), awaitItem())
+                assertEquals(
+                    Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(2L, 3L))),
+                    awaitItem(),
+                )
+            }
+
+            assertEquals(listOf(listOf(-1L)), vault.deleteCalls)
+            // The vault id left the selection; the ordinary ones stay until the consent is answered.
+            assertEquals(setOf(2L, 3L), viewModel.state.value.selection)
+            viewModel.onIntent(Intent.ConsentResult(granted = true))
+            assertTrue(viewModel.state.value.selection.isEmpty())
+        }
+
+    @Test
+    fun `a declined bin consent keeps the ordinary selection after the vault part was erased`() =
+        runTest {
+            withVaultItem()
+            val viewModel = viewModel()
+            viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
+            viewModel.onIntent(Intent.DeleteSelected)
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            viewModel.onIntent(Intent.ConsentResult(granted = false))
+
+            assertEquals(setOf(2L), viewModel.state.value.selection)
+        }
+
+    @Test
+    fun `items still being secured are kept and said so`() = runTest {
+        withVaultItem()
+        vault.busyIds = setOf(-1L)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            assertEquals(
+                Effect.ShowMessage(TrashMessage.VaultDeleted(deleted = 0, kept = 1)),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `a locked vault deletes nothing and says it failed`() = runTest {
+        withVaultItem()
+        vault.locked = true
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.VaultDeleteFailed), awaitItem())
+        }
+    }
+
+    @Test
+    fun `a locked vault does not go on to the bin and keeps the whole selection`() = runTest {
+        withVaultItem()
+        vault.locked = true
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.VaultDeleteFailed), awaitItem())
+            expectNoEvents()
+        }
+
+        assertEquals(setOf(2L, -1L), viewModel.state.value.selection)
+        assertTrue(trash.completed.isEmpty())
+    }
+
+    @Test
+    fun `a failed vault item does not go on to the bin and says what happened`() = runTest {
+        withVaultItem()
+        vault.failingIds = setOf(-1L)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            assertEquals(
+                Effect.ShowMessage(TrashMessage.VaultDeleted(deleted = 0, failed = 1)),
+                awaitItem(),
+            )
+            expectNoEvents()
+        }
+
+        assertEquals(setOf(2L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `a selection changed while the vault part runs is not part of the bin request`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+        vault.onDelete = { viewModel.onIntent(Intent.SelectionChanged(setOf(2L, 3L, -1L))) }
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            awaitItem()
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(2L))),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `nothing deleted and nothing refused shows no message`() = runTest {
+        withVaultItem()
+        vault.deleted += -1L
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteConfirmed)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `locking Veil drops a pending vault delete question`() = runTest {
+        withVaultItem()
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.DeleteSelected)
+
+        lock.set(LockState.LOCKED)
+
+        assertNull(viewModel.state.value.confirmDelete)
+        assertTrue(viewModel.state.value.selection.isEmpty())
     }
 
     @Test

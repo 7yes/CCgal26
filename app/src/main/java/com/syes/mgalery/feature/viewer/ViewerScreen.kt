@@ -77,6 +77,8 @@ import com.syes.mgalery.core.privacy.isPrivate
 import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
+import com.syes.mgalery.core.vault.DeleteConfirm
+import com.syes.mgalery.core.vault.VaultDeleteDialog
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaType
@@ -163,6 +165,13 @@ fun ViewerScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     covered: Boolean = false,
 ) {
+    state.confirmDeleteId?.let {
+        VaultDeleteDialog(
+            confirm = DeleteConfirm(ordinary = 0, vault = 1),
+            onConfirm = { onIntent(Intent.VaultDeleteConfirmed) },
+            onDismiss = { onIntent(Intent.VaultDeleteDismissed) },
+        )
+    }
     Box(modifier.fillMaxSize().background(Color.Black)) {
         val hidePrivate = LocalHidePrivate.current
         val initialPage = state.initialPage

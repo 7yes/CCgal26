@@ -9,8 +9,15 @@ import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.ShareItem
 
 object ViewerContract {
-    /** [initialPage] is null until the opened picture's position is known. */
-    data class State(val initialPage: Int? = null, val chromeVisible: Boolean = true) : UiState
+    /**
+     * [initialPage] is null until the opened picture's position is known. [confirmDeleteId] is the
+     * vault item the user is being asked to delete for good (permanent, no bin, no Undo).
+     */
+    data class State(
+        val initialPage: Int? = null,
+        val chromeVisible: Boolean = true,
+        val confirmDeleteId: Long? = null,
+    ) : UiState
 
     sealed interface Intent : UiIntent {
         data object ToggleChrome : Intent
@@ -19,6 +26,10 @@ object ViewerContract {
         data class TagsClicked(val media: MediaItem) : Intent
         data class DetailsClicked(val media: MediaItem) : Intent
         data class DeleteClicked(val media: MediaItem) : Intent
+
+        /** The confirmation of a vault item's permanent deletion was accepted / dismissed. */
+        data object VaultDeleteConfirmed : Intent
+        data object VaultDeleteDismissed : Intent
 
         /** The system consent dialog (or MANAGE_MEDIA) answered. */
         data class ConsentResult(val granted: Boolean) : Intent

@@ -8,6 +8,8 @@ import com.syes.mgalery.core.privacy.isVaultId
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.core.trash.TrashMessage
+import com.syes.mgalery.core.vault.DeleteConfirm
+import com.syes.mgalery.core.vault.VaultDeleter
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
@@ -46,6 +48,7 @@ class GridViewModel @AssistedInject constructor(
     private val toggleFavorite: ToggleFavorite,
     private val getShareItems: GetShareItems,
     private val trashActions: TrashActions,
+    private val vaultDeleter: VaultDeleter,
     private val clock: Clock,
     observeLockState: ObserveLockState,
     private val filterVisible: FilterVisible,
@@ -86,6 +89,7 @@ class GridViewModel @AssistedInject constructor(
             .onEach {
                 clearSelectionOnApproval = false
                 clearSelection()
+                reduce { copy(confirmDelete = null) }
             }
             .launchIn(viewModelScope)
     }
@@ -148,16 +152,24 @@ class GridViewModel @AssistedInject constructor(
                 viewModelScope.launch { toggleFavorite(filterVisible(ids)) }
             }
 
-            // Vault items are deleted through plan Task 18 (their own confirmation, no bin); until
-            // then a selection holding one is refused whole, never sent to the MediaStore trash.
-            Intent.DeleteSelected -> if (currentState.selection.any(::isVaultId)) {
-                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
-            } else {
-                launchConsent(clearSelectionOnApproval = true) {
-                    val ids = filterVisible(currentState.selection)
-                    if (ids.isEmpty()) null else trashActions.moveToTrash(ids)
+            // A selection holding vault items is split: the ordinary ones go to the bin (with Undo),
+            // the vault ones are erased for good. One dialog says both and nothing runs before it
+            // is confirmed (Task 18).
+            Intent.DeleteSelected -> {
+                val confirm = DeleteConfirm.of(currentState.selection)
+                if (confirm != null) {
+                    reduce { copy(confirmDelete = confirm) }
+                } else {
+                    launchConsent(clearSelectionOnApproval = true) {
+                        val ids = filterVisible(currentState.selection)
+                        if (ids.isEmpty()) null else trashActions.moveToTrash(ids)
+                    }
                 }
             }
+
+            Intent.DeleteDismissed -> reduce { copy(confirmDelete = null) }
+
+            Intent.DeleteConfirmed -> confirmDelete()
 
             is Intent.ConsentResult -> {
                 // Approved delete: the photos are already gone from MediaStore. A declined request
@@ -179,6 +191,33 @@ class GridViewModel @AssistedInject constructor(
     }
 
     private fun clearSelection() = reduce { copy(selection = emptySet()) }
+
+    /**
+     * The user confirmed. Cleared first, so a double tap deletes once. The vault ids leave the
+     * selection once handled; the ordinary ones then go through the bin's consent round trip, which
+     * ends the selection when approved (a declined request keeps it, to try again).
+     */
+    private fun confirmDelete() {
+        if (currentState.confirmDelete == null) return
+        val ids = currentState.selection
+        val vaultIds = ids.filter(::isVaultId)
+        // Taken now: a selection changed while the vault part runs is not part of this delete.
+        val ordinaryIds = ids.filterNot(::isVaultId)
+        reduce { copy(confirmDelete = null) }
+        viewModelScope.launch {
+            val result = vaultDeleter.delete(vaultIds)
+            result.message?.let { emit(Effect.ShowMessage(it)) }
+            // A locked vault or a failed item: nothing else runs and the selection stays, to retry.
+            if (!result.proceed) return@launch
+            reduce { copy(selection = selection - vaultIds.toSet()) }
+            if (ordinaryIds.isNotEmpty()) {
+                launchConsent(clearSelectionOnApproval = true) {
+                    val ordinary = filterVisible(ordinaryIds)
+                    if (ordinary.isEmpty()) null else trashActions.moveToTrash(ordinary)
+                }
+            }
+        }
+    }
 
     private fun launchConsent(
         clearSelectionOnApproval: Boolean,

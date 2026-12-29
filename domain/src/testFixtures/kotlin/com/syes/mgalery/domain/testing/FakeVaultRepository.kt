@@ -2,6 +2,7 @@ package com.syes.mgalery.domain.testing
 
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.VaultDeleteOutcome
 import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.model.VaultOverview
 import com.syes.mgalery.domain.repository.VaultRepository
@@ -123,6 +124,38 @@ class FakeVaultRepository(initial: VaultOverview = VaultOverview.EMPTY) : VaultR
     override suspend fun retryStalledRestores(): VaultMoveOutOutcome {
         retryCalls++
         return retryOutcome
+    }
+
+    /** Every [deleteItems] argument, as received. */
+    val deleteCalls = mutableListOf<List<Long>>()
+
+    /** Ids that were deleted for good, in order. */
+    val deleted = mutableListOf<Long>()
+
+    /** Ids [deleteItems] refuses (in flight). */
+    var busyIds: Set<Long> = emptySet()
+
+    /** When true the vault gate is closed: nothing is deleted. */
+    var locked = false
+
+    /** Ids whose deletion fails unexpectedly. */
+    var failingIds: Set<Long> = emptySet()
+
+    /** Runs at the start of [deleteItems] (e.g. to suspend, or to act while it is awaited). */
+    var onDelete: suspend () -> Unit = {}
+
+    override suspend fun deleteItems(vaultIds: List<Long>): VaultDeleteOutcome {
+        deleteCalls += vaultIds
+        onDelete()
+        if (locked) return VaultDeleteOutcome.LOCKED
+        val distinct = vaultIds.distinct()
+        val fresh = distinct.filter { it !in busyIds && it !in failingIds && it !in deleted }
+        deleted += fresh
+        return VaultDeleteOutcome(
+            deleted = fresh.size,
+            busy = distinct.count { it in busyIds },
+            failed = distinct.count { it in failingIds },
+        )
     }
 
     var resumeCalls = 0

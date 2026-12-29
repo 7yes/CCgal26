@@ -686,3 +686,78 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   table making every vault item look un-privated and restoring them all at once). The reconcile trusts the tag
   table; a confirmation / rate limit before restoring many items at once is a candidate for Task 20/23.
 - **Results:** `:domain` 127, `:data` 638, `:app` 429 tests, all green; `assembleDebug` ok; ktlint clean.
+
+## Amendments (Phase E, Task 18, 2026-12-29)
+- **Domain:** `VaultRepository.deleteItems(ids): VaultDeleteOutcome(deleted, busy, locked)` + use case `DeleteVaultItems`
+  (drops non-negative ids and repeats, never calls the repository with nothing). `FakeVaultRepository` (`deleteCalls`,
+  `deleted`, `busyIds`, `locked`). The bin use cases `RequestMoveToTrash`, `RequestRestore`, `RequestDeleteForever` now drop
+  non-positive ids (a vault id can never reach MediaStore, even from a future caller); `TrashDao`'s bin queries
+  (`IN_BIN_ANY`) exclude `isVault = 1` rows (`trashable` already did). Vault rows are never `isTrashed`, so `trash_log`,
+  empty-bin and auto-purge never see one (tests pin all four queries); the sync never touches vault rows (Task 5).
+- **Data (`RoomVaultRepository.deleteItems`, `VaultDao.deleteSecuredItem`):** DECISION: only a SECURED item can be deleted.
+  ENCRYPTED (original still readable in MediaStore: deleting the copy would turn the original visible again, and the user
+  would believe the photo gone) and RESTORING (mid-flight) answer `busy` and change nothing; the user finishes securing,
+  waits for the restore, or removes the private tag (the existing cancel path gives an ordinary picture back). Order: ONE
+  transaction deletes the `media` row (item, tags and favorite cascade) and any journal job naming the vault id, THEN the
+  encrypted file and thumbnail are deleted. A crash in between leaves orphan ciphertext only, never a row without files;
+  `VaultSweeper` removes it after the 24 h grace. The per-item step runs in `NonCancellable`. The call holds the
+  `VaultLifecycleLock` (never interleaves with `enqueueMoveOut`'s cancel or the silent deletion of originals) and is
+  idempotent (a repeated id is MISSING, a stray vault `media` row without an item is removed too).
+- **Gate:** DECISION: deleting needs the vault gate open (`VaultGate`, the same policy as decrypting: Veil unlocked or Keys
+  gate open), checked before and again after the lock is acquired; closed gives `locked` and deletes nothing. `RoomVaultRepository`
+  takes the gate as a constructor dependency (an `internal` 4-argument constructor with an open gate serves the tests).
+  Deleting does not need the Keystore keys (a vault whose keys are lost can still be cleaned out).
+- **UI:** one shared confirmation, `VaultDeleteDialog` (`DeleteConfirm(ordinary, vault)`): vault only = "Delete N private
+  items permanently?" + "The encrypted copy is erased from Veil. This can't be undone, and it won't go to the Recycle
+  bin." + "Delete permanently"; mixed = "Delete N items?" with one line per kind ("M items will move to the Recycle bin.
+  You can undo this." / "K private items will be deleted permanently. This can't be undone.") + "Delete". DECISION (simplest
+  clear option): one combined dialog, not two steps. On confirm the vault part runs first (`VaultDeleter`, message
+  `TrashMessage.VaultDeleted(deleted, kept)` / `VaultDeleteFailed`), then the ordinary part goes through the unchanged
+  consent + Undo flow; a declined consent keeps the ordinary selection. `NotAvailableForPrivate` stays for Share (Task 19).
+  Grid (`GridViewModel`: `confirmDelete` state, `DeleteConfirmed/Dismissed`, cleared when Veil locks, double tap deletes
+  once), Viewer (`confirmDeleteId`; the pager drops the deleted page by itself, the last one closes the viewer) and the
+  Keys browser (NEW: long-press selection with a bar that replaces the chips, Delete, Recycle bin consent + snackbar for the
+  ordinary part). Keys uses the same `ViewerRoute`, so the viewer change covers both. Strings (plurals, polite live region
+  for the selection count) are in `strings.xml`; no names or paths are logged.
+- **Tests:** `:domain` +5 (`DeleteVaultItemsTest`), `:data` +18 (`VaultDeleteTest` 14 incl. crash before the rows, crash
+  between rows and files + sweep, lock wait, gate, busy states, id never reused, sync cannot resurrect, bin queries; model +4),
+  `:app` +19 (grid 9, viewer 5, Keys browser 7 replacing the two old refusal tests). Model (`VaultInvariantTest`, 150 seeds,
+  new `delete` op, a quarter die between rows and files): **I11** a deleted item is gone from every table, never returns, no
+  tag/favorite/job row survives and no file of it survives the delete or the next sweep; **I12** an ENCRYPTED or RESTORING item
+  is never deleted and stays intact. Mutating the DAO to allow RESTORING deletes made 4 tests (incl. the 150-seed model) fail.
+  The model also needed one pre-existing bookkeeping fix: a reconcile that restores an untracked photo whose original is hidden
+  by a partial grant legitimately leaves a twin (the new random sequences hit it; the product behaviour is the documented one).
+- **Limitations / not done:** (1) an ENCRYPTED item cannot be deleted from the vault until it is secured (see decision);
+  (2) orphan ciphertext after a crash between rows and files waits for the 24 h sweep grace, and when the deleted item was the
+  LAST one the sweep's mass-delete guard (`skippedSuspicious`, no known files) keeps the orphan until another item exists
+  (a few KB-MB of ciphertext, unreadable without the item's metadata); (3) in a mixed delete the vault part is final before the
+  system consent dialog for the bin part is answered (the user confirmed both in the dialog); (4) no instrumented test of the
+  delete on the emulator (only compiled): the pipeline is covered by the real-Room + real-filesystem JVM tests; (5) the Keys
+  browser selection bar has no Share/Tag actions (Delete only).
+- **Results:** `:domain` 132, `:data` 656, `:app` 448 tests green; `assembleDebug` and `:data:compileDebugAndroidTestKotlin` ok;
+  ktlintCheck clean for all three modules.
+
+### Task 18 review fixes (2026-12-29)
+- **WAL scrub:** `RoomVaultRepository.deleteItems` calls `dao.scrubWal()` after the lock and the transactions whenever
+  `deleted > 0`, so the deleted row's folder, date and fingerprint do not linger in the `-wal` file. `VaultDeleteWalTest`
+  (file database, marker in the vault row's `bucketName`) fails without it. The delete is NOT added to
+  `VaultPlaintextAuditTest` (the audit scans for content/names; the vault row holds only placeholders, and the WAL test pins
+  the one residue a delete can leave).
+- **Per-item failures:** each item's step is wrapped (CancellationException rethrown); an unexpected exception counts in the new
+  `VaultDeleteOutcome.failed` and the rest of the batch still goes (test with a DB trigger that aborts one row: 2 deleted, 1
+  failed, the failed item's row and files untouched). The old "crash before the row" test now expects `failed = 1` instead of a throw.
+  The message names what was deleted plus the failures ("2 private items deleted permanently. 1 private item couldn't be deleted").
+- **Vault failure stops the mixed delete:** `VaultDeleter.delete` returns `VaultDeleteResult(message, proceed)`; `proceed` is false
+  when the vault was locked, an item failed or an unexpected exception was thrown. Grid and Keys browser then show the message,
+  do NOT start the bin consent and keep the whole selection to retry. Busy ("kept") items do not stop the ordinary part.
+- **Ordinary ids snapshot at confirm time** (before the vault await) in both view models: a selection changed meanwhile is not
+  part of the bin request (tests change the selection inside the awaited fake).
+- **No empty snackbar:** nothing deleted, refused or failed (all ids already gone) and an empty id list yield no message
+  (`VaultDeleter` returns early on an empty list without asking the repository); the viewer shows nothing either.
+- **markDuplicatesOfReconcile check:** with the old condition (`!p.tracked || model private tags || no bytes`) restored locally and
+  the model's first-failure catch replaced by a collector, exactly ONE of the 150 seeds fails: seed 43 (I5 "same content twice:
+  rows [3, 9001]"). Log: another app edits original 3 while its job is queued (untracked photo), the copy then commits with the
+  edited content, a PARTIAL sync hides original 3 (`selected=[4]`), the reconcile restores the item (no private tag) and the
+  restored file 9001 sits next to the hidden, still existing original 3. That is the documented legitimate twin (a restore started
+  while the original is unreachable); only the model's bookkeeping skipped untracked photos. The helper now asks the row's own
+  tags and marks the twin. Local revert undone; the 150 seeds pass.

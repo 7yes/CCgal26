@@ -1,6 +1,7 @@
 package com.syes.mgalery.domain.repository
 
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.VaultDeleteOutcome
 import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.model.VaultOverview
 import kotlinx.coroutines.flow.Flow
@@ -52,6 +53,15 @@ interface VaultRepository {
      * (the one place besides [enqueueMoveOut] that may do that). Returns what `enqueueMoveOut` did.
      */
     suspend fun retryStalledRestores(): VaultMoveOutOutcome
+
+    /**
+     * PERMANENTLY deletes the vault items [vaultIds] (negative ids): encrypted file and thumbnail,
+     * index row, tags and favorite. No undo and no bin. Only SECURED items can go; one still being
+     * secured (ENCRYPTED, its original not yet deleted) or being restored is refused as `busy` and
+     * left untouched. Needs the vault gate open (`locked` otherwise). Unknown ids are ignored
+     * (already deleted), so a repeated call is harmless. The caller must have asked the user.
+     */
+    suspend fun deleteItems(vaultIds: List<Long>): VaultDeleteOutcome
 
     /** Runs the vault worker again when work is pending (after the location permission grant). */
     suspend fun resumePending()

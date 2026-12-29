@@ -5,8 +5,9 @@ import androidx.room.Dao
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-// In the bin and readable now, private or not (a selection the user made, auto-empty).
-private const val IN_BIN_ANY = "m.isTrashed = 1 AND m.isAvailable = 1"
+// In the bin and readable now, private or not (a selection the user made, auto-empty). Vault rows
+// are never in the bin (they are deleted for good through the vault): excluded even if flagged.
+private const val IN_BIN_ANY = "m.isTrashed = 1 AND m.isAvailable = 1 AND m.isVault = 0"
 
 // What the Recycle bin shows: private pictures are hidden there too (spec §3.2, §3.4).
 private const val IN_BIN = "$IN_BIN_ANY AND $NOT_HIDDEN"
