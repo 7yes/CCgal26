@@ -21,7 +21,12 @@ object PrivateTagsContract {
         data class Rename(val tag: Tag, val name: String, val error: TagNameError? = null) :
             Dialog
 
-        data class Delete(val tag: Tag, val count: Int) : Dialog
+        /**
+         * [restoredFromVault]: encrypted items that lose their last private tag and leave the
+         * vault; null while it loads (Delete stays disabled until the user can see it).
+         */
+        data class Delete(val tag: Tag, val count: Int, val restoredFromVault: Int? = null) :
+            Dialog
     }
 
     sealed interface Intent : UiIntent {

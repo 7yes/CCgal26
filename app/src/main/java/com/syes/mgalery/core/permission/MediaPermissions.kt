@@ -35,8 +35,8 @@ internal fun isPartialBlocked(
 ): Boolean = askedBefore && missingCount == 1 && !userSelectedGranted &&
     rationaleBeforeForMissing && !rationaleNowForMissing
 
-private const val PERMISSION_HISTORY_PREFS = "veil_permission_history"
-private const val KEY_PHOTOS_ASKED = "photos_asked"
+internal const val PERMISSION_HISTORY_PREFS = "veil_permission_history"
+internal const val KEY_PHOTOS_ASKED = "photos_asked"
 
 /**
  * Returns a function that shows the photo and video permission dialog. [onResult] gets

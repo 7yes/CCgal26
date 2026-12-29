@@ -20,12 +20,18 @@ data class VaultOverview(
      * once the user grants it.
      */
     val needsLocationAccess: Int = 0,
+    /**
+     * Restores that used up their attempts (a subset of [restoring]): nothing retries them on its
+     * own, the item stays in the vault until the user asks again.
+     */
+    val stalledRestores: Int = 0,
 ) {
     /** Work the app is doing or will do on its own. */
     val inProgress: Int get() = queued + running + restoring
 
-    /** Work that waits for the user: failed jobs and originals still to be deleted. */
-    val needsAttention: Int get() = failed + awaitingOriginalDelete + needsLocationAccess
+    /** Work that waits for the user: failed jobs, originals still to be deleted, stalled moves. */
+    val needsAttention: Int
+        get() = failed + awaitingOriginalDelete + needsLocationAccess + stalledRestores
 
     companion object {
         val EMPTY = VaultOverview(0, 0, 0, 0, 0, 0)
@@ -33,9 +39,42 @@ data class VaultOverview(
 }
 
 /**
+ * What the UI shows about the vault: moves the app is doing now ([securing], [restoring]) and what
+ * waits for the user. The two groups never overlap (a move waiting for the location permission is
+ * not "securing"; a restore out of attempts is not "restoring").
+ */
+data class VaultStatus(
+    val securing: Int = 0,
+    val restoring: Int = 0,
+    val needsLocationAccess: Int = 0,
+    val failed: Int = 0,
+    val awaitingOriginalDelete: Int = 0,
+    val stalledRestores: Int = 0,
+) {
+    /** The app is moving something right now. */
+    val busy: Boolean get() = securing + restoring > 0
+
+    val needsAttention: Boolean
+        get() = needsLocationAccess + failed + awaitingOriginalDelete + stalledRestores > 0
+
+    companion object {
+        val IDLE = VaultStatus()
+
+        fun of(overview: VaultOverview) = VaultStatus(
+            securing = maxOf(0, overview.queued - overview.needsLocationAccess) + overview.running,
+            restoring = maxOf(0, overview.restoring - overview.stalledRestores),
+            needsLocationAccess = overview.needsLocationAccess,
+            failed = overview.failed,
+            awaitingOriginalDelete = overview.awaitingOriginalDelete,
+            stalledRestores = overview.stalledRestores,
+        )
+    }
+}
+
+/**
  * What an `enqueueMoveOut` did: [handled] items were cancelled or queued for restoring, [deferred]
  * were left alone because the deletion of their original is in a consent request still open (try
- * again once it is answered). Whoever asks must not forget [deferred]: the Phase E reconcile (Task
- * 17) finds the vault items without a private tag and asks again.
+ * again once it is answered). Whoever asks must not forget [deferred]: the reconcile
+ * (`VaultCoordinator.reconcile`) finds the vault items without a private tag and asks again.
  */
 data class VaultMoveOutOutcome(val handled: Int, val deferred: Int = 0)

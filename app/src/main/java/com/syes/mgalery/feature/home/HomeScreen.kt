@@ -1,5 +1,6 @@
 package com.syes.mgalery.feature.home
 
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,14 +36,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
 import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.mvi.CollectEffects
+import com.syes.mgalery.core.permission.locationPermissionState
+import com.syes.mgalery.core.permission.rememberLocationPermissionLauncher
 import com.syes.mgalery.core.permission.rememberMediaPermissionLauncher
 import com.syes.mgalery.core.privacy.rememberUnlockPrompt
 import com.syes.mgalery.core.system.openAppSettings
 import com.syes.mgalery.designsystem.component.FinishSecuringBanner
+import com.syes.mgalery.designsystem.component.LocationAccessBanner
 import com.syes.mgalery.designsystem.component.LockButton
 import com.syes.mgalery.designsystem.component.NoAccessContent
 import com.syes.mgalery.designsystem.component.OverflowMenu
 import com.syes.mgalery.designsystem.component.PartialAccessBanner
+import com.syes.mgalery.designsystem.component.StalledRestoresBanner
+import com.syes.mgalery.designsystem.component.VaultProgressBanner
 import com.syes.mgalery.domain.model.Album
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.model.MediaFilter
@@ -76,7 +82,11 @@ fun HomeRoute(
     val requestPhotos = rememberMediaPermissionLauncher { permanentlyDenied ->
         viewModel.onIntent(Intent.PermissionResult(permanentlyDenied))
     }
+    val activity = LocalActivity.current
     LifecycleResumeEffect(viewModel) {
+        // The real permission state first: granting (or blocking) it in Settings shows here.
+        val location = locationPermissionState(context, activity)
+        viewModel.onIntent(Intent.LocationPermissionChecked(location.granted, location.blocked))
         viewModel.onIntent(Intent.Resumed)
         onPauseOrDispose { }
     }
@@ -86,12 +96,16 @@ fun HomeRoute(
     val launchConsent = rememberConsentLauncher { granted ->
         viewModel.onIntent(Intent.OriginalsConsentResult(granted))
     }
+    val requestLocation = rememberLocationPermissionLauncher { granted, blocked ->
+        viewModel.onIntent(Intent.LocationPermissionResult(granted, blocked))
+    }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is Effect.LaunchConsent -> launchConsent(effect.request)
             Effect.RequestPhotosPermission -> requestPhotos()
             Effect.OpenAppSettings -> context.openAppSettings()
             Effect.RequestUnlock -> unlock()
+            Effect.RequestLocationPermission -> requestLocation()
         }
     }
     HomeScreen(
@@ -164,10 +178,26 @@ fun HomeScreen(
                                     permanentlyDenied = state.permanentlyDenied,
                                 )
                             }
+                            if (state.securing > 0 || state.restoring > 0) {
+                                VaultProgressBanner(state.securing, state.restoring)
+                            }
+                            if (state.locationWaiting > 0) {
+                                LocationAccessBanner(
+                                    count = state.locationWaiting,
+                                    blocked = state.locationBlocked,
+                                    onAllow = { onIntent(Intent.AllowLocationClicked) },
+                                )
+                            }
                             if (state.pendingOriginals > 0) {
                                 FinishSecuringBanner(
                                     count = state.pendingOriginals,
                                     onFinish = { onIntent(Intent.FinishSecuringClicked) },
+                                )
+                            }
+                            if (state.stalledRestores > 0) {
+                                StalledRestoresBanner(
+                                    count = state.stalledRestores,
+                                    onRetry = { onIntent(Intent.RetryRestoresClicked) },
                                 )
                             }
                         }

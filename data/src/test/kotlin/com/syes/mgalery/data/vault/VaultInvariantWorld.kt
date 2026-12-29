@@ -24,6 +24,7 @@ import com.syes.mgalery.data.testing.videoRow
 import com.syes.mgalery.data.trash.ConsentRequestFactory
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.domain.model.MediaAccess
+import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaAccessRepository
 import java.io.ByteArrayInputStream
@@ -713,6 +714,8 @@ class World(
 
             in 94..96 -> guarded("condition") { opCondition() }
 
+            in 97..98 -> guarded("reconcile") { opReconcile() }
+
             else -> guarded("sweep48h") { sweepAfterJump() }
         }
     }
@@ -802,9 +805,14 @@ class World(
     private suspend fun opWorker(
         silent: Int = rnd.nextInt(3),
         manage: Boolean = rnd.nextBoolean(),
+        // A third of the passes run the REAL reconcile (before the silent deletion), so the
+        // reconcile and the deletion are exercised together; the others keep the no-op. The
+        // settle always does: a restore a reconcile queues in the last pass would stay stuck.
+        realReconcile: Boolean = rnd.nextInt(3) == 0,
     ) {
         silentMode = silent
         access.canManage = manage
+        if (realReconcile) markDuplicatesOfReconcile()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val worker = TestListenableWorkerBuilder<VaultMoveWorker>(context)
             .setWorkerFactory(
@@ -823,12 +831,15 @@ class World(
                         access,
                         RoomVaultSweeper(dao, storage),
                         reader,
+                        if (realReconcile) repo else VaultReconciler { VaultMoveOutOutcome(0) },
                     )
                 },
             ).build()
         try {
             val result = worker.doWork()
-            log("  worker(canManage=$manage, silent=$silent) -> $result")
+            log(
+                "  worker(canManage=$manage, silent=$silent, reconcile=$realReconcile) -> $result",
+            )
         } finally {
             access.canManage = false
         }
@@ -861,10 +872,24 @@ class World(
 
     /** Asks for the deletion of every ENCRYPTED original, grants it and completes it. */
     suspend fun grantAll() {
-        val request = originals.request() ?: return
-        deleteByConsent(request.mediaIds)
-        originals.complete(request, granted = true)
+        // The deletion only offers PRIVATE items (an un-privated one goes back to its original):
+        // the user keeps the private tag through the dialog, and the scenario goes on without it.
+        val bare = observe().items.values.filter { it.state == "ENCRYPTED" }.map { it.vaultId }
+            .filter { vid -> !hasPrivateTag(vid) }
+        if (bare.isNotEmpty()) tagDao.assign(bare, listOf(privateTags.first()))
+        try {
+            val request = originals.request() ?: return
+            deleteByConsent(request.mediaIds)
+            originals.complete(request, granted = true)
+        } finally {
+            if (bare.isNotEmpty()) tagDao.remove(bare, listOf(privateTags.first()))
+        }
     }
+
+    private fun hasPrivateTag(rowId: Long) = query(
+        "SELECT 1 AS x FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = $rowId AND t.isPrivate = 1",
+    ) { it.lng("x") }.isNotEmpty()
 
     /** The only place an original leaves the fake MediaStore on Veil's behalf (I2). */
     private fun deleteByConsent(ids: List<Long>) {
@@ -874,6 +899,12 @@ class World(
             val item = observe().items.values.firstOrNull {
                 it.originalId == id && it.state == "ENCRYPTED"
             } ?: violation("I2 original $id deleted without an ENCRYPTED item")
+            // I10: an un-privated item gets its original BACK (reconcile), never deleted.
+            val tagged = query(
+                "SELECT 1 AS x FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+                    "WHERE mt.mediaId = ${item.vaultId} AND t.isPrivate = 1",
+            ) { it.lng("x") }.isNotEmpty()
+            if (!tagged) violation("I10 original $id deleted for an item without a private tag")
             if (!verifyItem(item)) violation("I2 original $id deleted, copy does not verify")
             if (metaOf(item).sha256 != hex(sha(bytes))) {
                 violation("I2 original $id deleted, the copy holds other content")
@@ -921,6 +952,44 @@ class World(
         if (!usable && p.bytes != null) p.duplicateOk = true
         val handled = repo.enqueueMoveOut(listOf(vid))
         log("  enqueueMoveOut($vid) -> $handled")
+    }
+
+    /**
+     * Task 17: the reconcile (app start, end of a worker pass, after a tag change) queues the
+     * move-out of EVERY vault item without a private tag, the same ones [opEnqueueOut] picks one by
+     * one; and it NEVER gives a restore new attempts (I9).
+     */
+    private suspend fun opReconcile() {
+        val before = observe()
+        markDuplicatesOfReconcile()
+        val outcome = repo.reconcile()
+        log("  reconcile -> $outcome")
+        val after = observe()
+        for ((vid, was) in before.items) {
+            val now = after.items[vid] ?: continue
+            if (was.state == "RESTORING" && now.state == "RESTORING" &&
+                now.restoreAttempts < was.restoreAttempts
+            ) {
+                violation("I9 reconcile reset the attempts of restoring item $vid")
+            }
+        }
+    }
+
+    /**
+     * The model's bookkeeping for what a reconcile is about to restore (a restore whose original is
+     * unusable may leave a known twin, like [opEnqueueOut]).
+     */
+    private suspend fun markDuplicatesOfReconcile() {
+        val before = observe()
+        for (p in photos) {
+            if (!p.tracked || p.tags.any { it in privateTags } || p.bytes == null) continue
+            val item = before.items.values.firstOrNull { vaultToPhoto[it.vaultId] === p }
+            if (item == null || item.state == "RESTORING") continue
+            val usable = query(
+                "SELECT id FROM media WHERE id = ${p.id} AND isAvailable = 1 AND isTrashed = 0",
+            ) { it.lng("id") }.isNotEmpty()
+            if (!usable) p.duplicateOk = true
+        }
     }
 
     private suspend fun opRunOut(stopAfter: Int?) {
@@ -1385,7 +1454,7 @@ class World(
             thumbnails.failure = null
             syncer.sync()
             repeat(MAX_SETTLE_ROUNDS) {
-                opWorker(silent = 1, manage = true)
+                opWorker(silent = 1, manage = true, realReconcile = true)
                 val request = originals.request()
                 if (request != null) {
                     deleteByConsent(request.mediaIds)

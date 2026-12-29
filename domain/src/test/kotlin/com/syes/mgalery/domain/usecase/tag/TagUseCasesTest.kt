@@ -7,6 +7,8 @@ import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -18,6 +20,11 @@ class TagUseCasesTest {
 
     private val tags = FakeTagRepository()
     private val selection = FakeRevealSelectionRepository()
+    private val vault = FakeVaultRepository()
+    private val coordinator = VaultCoordinator(vault, tags)
+    private val assignTags = AssignTags(tags, coordinator)
+    private val removeTags = RemoveTags(tags, coordinator)
+    private val deleteTag = DeleteTag(tags, selection, coordinator)
 
     @Test
     fun `create trims the name and stores a regular tag`() = runTest {
@@ -131,7 +138,7 @@ class TagUseCasesTest {
     @Test
     fun `the built-in Private tag can't be renamed or deleted`() = runTest {
         assertEquals(TagEditResult.NotAllowed, RenameTag(tags)(Tag.PRIVATE_ID, "Secret"))
-        assertFalse(DeleteTag(tags, selection)(Tag.PRIVATE_ID))
+        assertFalse(deleteTag(Tag.PRIVATE_ID))
         assertEquals(listOf(FakeTagRepository.PRIVATE_TAG), tags.tags(TagScope.ALL).first())
     }
 
@@ -143,9 +150,9 @@ class TagUseCasesTest {
     @Test
     fun `deleting a tag removes it from its pictures`() = runTest {
         val beach = tags.add("Beach")
-        AssignTags(tags)(listOf(1L, 2L), listOf(beach.id))
+        assignTags(listOf(1L, 2L), listOf(beach.id))
 
-        assertTrue(DeleteTag(tags, selection)(beach.id))
+        assertTrue(deleteTag(beach.id))
 
         assertEquals(emptySet<Pair<Long, Long>>(), tags.assignments.value)
     }
@@ -154,10 +161,10 @@ class TagUseCasesTest {
     fun `assign and remove change every listed picture`() = runTest {
         val beach = tags.add("Beach")
 
-        AssignTags(tags)(listOf(1L, 2L), listOf(beach.id))
+        assignTags(listOf(1L, 2L), listOf(beach.id))
         assertEquals(mapOf(beach.id to 2), ObserveTagCounts(tags)(listOf(1L, 2L)).first())
 
-        RemoveTags(tags)(listOf(2L), listOf(beach.id))
+        removeTags(listOf(2L), listOf(beach.id))
         assertEquals(mapOf(beach.id to 1), ObserveTagCounts(tags)(listOf(1L, 2L)).first())
     }
 
@@ -167,7 +174,7 @@ class TagUseCasesTest {
         val house = tags.add("House", isPrivate = true)
         selection.state.value = setOf(ana.id, house.id)
 
-        assertTrue(DeleteTag(tags, selection)(ana.id))
+        assertTrue(deleteTag(ana.id))
 
         assertEquals(setOf(house.id), selection.state.value)
     }
@@ -176,7 +183,7 @@ class TagUseCasesTest {
     fun `a refused delete leaves the selection alone`() = runTest {
         selection.state.value = setOf(Tag.PRIVATE_ID)
 
-        assertFalse(DeleteTag(tags, selection)(Tag.PRIVATE_ID))
+        assertFalse(deleteTag(Tag.PRIVATE_ID))
 
         assertEquals(setOf(Tag.PRIVATE_ID), selection.state.value)
     }

@@ -4,10 +4,12 @@ import com.syes.mgalery.domain.model.TagNameError
 import com.syes.mgalery.domain.model.TagWithCount
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.usecase.tag.CreateTag
 import com.syes.mgalery.domain.usecase.tag.DeleteTag
 import com.syes.mgalery.domain.usecase.tag.ObservePrivateTagsWithCounts
 import com.syes.mgalery.domain.usecase.tag.RenameTag
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.keys.manage.PrivateTagsContract.Dialog
 import com.syes.mgalery.keys.manage.PrivateTagsContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -27,12 +29,15 @@ class PrivateTagsViewModelTest {
 
     private val tags = FakeTagRepository()
     private val selection = FakeRevealSelectionRepository()
+    private val vault = FakeVaultRepository()
+    private val coordinator = VaultCoordinator(vault, tags)
 
     private fun viewModel() = PrivateTagsViewModel(
         ObservePrivateTagsWithCounts(tags),
         CreateTag(tags, selection),
         RenameTag(tags),
-        DeleteTag(tags, selection),
+        DeleteTag(tags, selection, coordinator),
+        coordinator,
     )
 
     @Test
@@ -100,12 +105,92 @@ class PrivateTagsViewModelTest {
         val viewModel = viewModel()
 
         viewModel.onIntent(Intent.DeleteClicked(TagWithCount(ana, 3)))
-        assertEquals(Dialog.Delete(ana, 3), viewModel.state.value.dialog)
+        assertEquals(Dialog.Delete(ana, 3, restoredFromVault = 0), viewModel.state.value.dialog)
         viewModel.onIntent(Intent.DeleteConfirmed)
 
         assertNull(viewModel.state.value.dialog)
         assertFalse(ana in tags.tagsState.value)
         assertEquals(emptySet<Long>(), selection.state.value)
+    }
+
+    @Test
+    fun `the delete confirmation says how many encrypted items leave the vault`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        vault.restoredByTag[ana.id] = 4
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.DeleteClicked(TagWithCount(ana, 6)))
+
+        assertEquals(Dialog.Delete(ana, 6, restoredFromVault = 4), viewModel.state.value.dialog)
+    }
+
+    @Test
+    fun `a late count never lands in another dialog`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        val house = tags.add("House", isPrivate = true)
+        val release = CompletableDeferred<Unit>()
+        vault.restoredByTag[ana.id] = 4
+        val slow = object : com.syes.mgalery.domain.repository.VaultRepository by vault {
+            override suspend fun restoredIfTagDeleted(tagId: Long): Int {
+                release.await()
+                return vault.restoredIfTagDeleted(tagId)
+            }
+        }
+        val viewModel = PrivateTagsViewModel(
+            ObservePrivateTagsWithCounts(tags),
+            CreateTag(tags, selection),
+            RenameTag(tags),
+            DeleteTag(tags, selection, coordinator),
+            VaultCoordinator(slow, tags),
+        )
+
+        viewModel.onIntent(Intent.DeleteClicked(TagWithCount(ana, 1)))
+        viewModel.onIntent(Intent.DialogDismissed)
+        viewModel.onIntent(Intent.DeleteClicked(TagWithCount(house, 2)))
+        release.complete(Unit)
+
+        assertEquals(Dialog.Delete(house, 2, restoredFromVault = 0), viewModel.state.value.dialog)
+    }
+
+    @Test
+    fun `delete cannot be confirmed before the vault count is known`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        val release = CompletableDeferred<Unit>()
+        val slow = object : com.syes.mgalery.domain.repository.VaultRepository by vault {
+            override suspend fun restoredIfTagDeleted(tagId: Long): Int {
+                release.await()
+                return 2
+            }
+        }
+        val viewModel = PrivateTagsViewModel(
+            ObservePrivateTagsWithCounts(tags),
+            CreateTag(tags, selection),
+            RenameTag(tags),
+            DeleteTag(tags, selection, coordinator),
+            VaultCoordinator(slow, tags),
+        )
+        viewModel.onIntent(Intent.DeleteClicked(TagWithCount(ana, 1)))
+        assertEquals(Dialog.Delete(ana, 1, restoredFromVault = null), viewModel.state.value.dialog)
+
+        viewModel.onIntent(Intent.DeleteConfirmed)
+
+        assertTrue(ana in tags.tagsState.value)
+        assertEquals(Dialog.Delete(ana, 1, restoredFromVault = null), viewModel.state.value.dialog)
+        release.complete(Unit)
+        assertEquals(Dialog.Delete(ana, 1, restoredFromVault = 2), viewModel.state.value.dialog)
+        viewModel.onIntent(Intent.DeleteConfirmed)
+        assertFalse(ana in tags.tagsState.value)
+    }
+
+    @Test
+    fun `confirming a delete reconciles the vault`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.DeleteClicked(TagWithCount(ana, 1)))
+
+        viewModel.onIntent(Intent.DeleteConfirmed)
+
+        assertEquals(1, vault.reconcileCalls)
     }
 
     @Test

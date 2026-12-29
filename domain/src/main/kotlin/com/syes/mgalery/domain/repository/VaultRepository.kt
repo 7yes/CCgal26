@@ -23,6 +23,39 @@ interface VaultRepository {
      */
     suspend fun enqueueMoveOut(vaultIds: List<Long>): VaultMoveOutOutcome
 
+    /**
+     * Of [mediaIds] (MediaStore ids), the ones that are indexed ordinary pictures carrying NO
+     * private tag right now. Taken before a private tag is assigned, it names the pictures that
+     * are about to become private (those already private, e.g. before the vault existed, are not
+     * in it).
+     */
+    suspend fun withoutPrivateTag(mediaIds: List<Long>): List<Long>
+
+    /**
+     * Queues the move-out of every vault item whose row has NO private tag and is not being
+     * restored yet (SECURED, or ENCRYPTED), so no restore is ever forgotten: one deferred behind
+     * an open consent dialog, one a failed tag change left behind, one the tag removal raced with
+     * the move-in. Items already RESTORING are only kept moving (the worker is scheduled), their
+     * attempts are NEVER reset: only an explicit [enqueueMoveOut] does that. Returns what
+     * `enqueueMoveOut` did, so a still deferred item shows up in `deferred`.
+     */
+    suspend fun reconcile(): VaultMoveOutOutcome
+
+    /**
+     * How many vault items carry [tagId] and no other private tag: the items deleting that tag
+     * restores out of the vault.
+     */
+    suspend fun restoredIfTagDeleted(tagId: Long): Int
+
+    /**
+     * The user's explicit "try again": every restore that used up its attempts gets a fresh set
+     * (the one place besides [enqueueMoveOut] that may do that). Returns what `enqueueMoveOut` did.
+     */
+    suspend fun retryStalledRestores(): VaultMoveOutOutcome
+
+    /** Runs the vault worker again when work is pending (after the location permission grant). */
+    suspend fun resumePending()
+
     fun observeOverview(): Flow<VaultOverview>
 
     /**

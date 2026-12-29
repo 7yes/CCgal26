@@ -11,6 +11,7 @@ import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.syes.mgalery.data.db.TagEntity
 import com.syes.mgalery.data.db.VaultItemState
 import com.syes.mgalery.data.db.VaultJobState
 import com.syes.mgalery.data.db.VeilDatabase
@@ -19,6 +20,7 @@ import com.syes.mgalery.data.testing.mediaRow
 import com.syes.mgalery.data.trash.SilentConsentSender
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.VaultMoveOutOutcome
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,6 +68,9 @@ class VaultMoveWorkerTest {
     @After
     fun tearDown() = db.close()
 
+    /** Most tests commit items without a private tag: the real reconcile would restore them. */
+    private var reconciler = VaultReconciler { VaultMoveOutOutcome(0) }
+
     private fun worker(): VaultMoveWorker {
         val builder = TestListenableWorkerBuilder<VaultMoveWorker>(context)
             .setWorkerFactory(
@@ -84,6 +89,7 @@ class VaultMoveWorkerTest {
                         h.access,
                         RoomVaultSweeper(h.dao, h.storage),
                         h.reader,
+                        reconciler,
                     )
                 },
             )
@@ -93,11 +99,23 @@ class VaultMoveWorkerTest {
 
     private suspend fun run(): Result = worker().doWork()
 
+    private var privateTag: Long? = null
+
+    /** Private originals (the user's private tag is on them), queued for the vault. */
     private suspend fun given(vararg ids: Long) = ids.forEach {
-        h.givenOriginal(it, bytes)
-        // MediaStore holds it until the (silent) deletion removes it.
-        h.source.add(mediaRow(it, size = bytes.size.toLong()))
+        givenBare(it)
+        val tag = privateTag ?: db.tagDao().insert(
+            TagEntity(name = "Vaulted", isPrivate = true, isBuiltIn = false),
+        ).also { id -> privateTag = id }
+        db.tagDao().assign(listOf(it), listOf(tag))
         h.enqueue(it)
+    }
+
+    /** An original WITHOUT a private tag (it came off while the copy ran), queued. */
+    private suspend fun givenBare(id: Long) {
+        h.givenOriginal(id, bytes)
+        // MediaStore holds it until the (silent) deletion removes it.
+        h.source.add(mediaRow(id, size = bytes.size.toLong()))
     }
 
     private fun notification(): Notification? =
@@ -599,5 +617,100 @@ class VaultMoveWorkerTest {
 
         assertTrue(h.dao.jobs().isEmpty())
         assertNull(notification())
+    }
+
+    // --- g. Task 17: the reconcile at the end of a pass
+
+    private val reconcileScheduler = FakeVaultMoveScheduler()
+
+    private fun withRealReconcile() {
+        reconciler = RoomVaultRepository(h.dao, h.storage, reconcileScheduler, h.originals)
+    }
+
+    @Test
+    fun `a pass ends by queuing the restore of a vault item that has no private tag`() = runTest {
+        withRealReconcile()
+        val vaultId = h.givenSecured(1, bytes)
+
+        assertEquals(Result.success(), run())
+
+        assertEquals(VaultItemState.RESTORING, h.dao.item(vaultId)?.state)
+        // A follow-up worker is asked for; the next pass restores it.
+        assertEquals(1, reconcileScheduler.scheduleCalls)
+        assertEquals(Result.success(), run())
+        assertNull(h.dao.item(vaultId))
+        assertEquals(1, h.writer.liveRows.size)
+    }
+
+    @Test
+    fun `a move-in whose tag came off meanwhile ends with the original kept`() = runTest {
+        withRealReconcile()
+        givenBare(1)
+        h.enqueue(1)
+
+        assertEquals(Result.success(), run())
+
+        // Committed without a private tag (the user removed it while the copy ran): cancelled,
+        // nothing was written to the gallery and the original is still there.
+        assertTrue(h.dao.itemsByState(VaultItemState.ENCRYPTED).isEmpty())
+        assertTrue(h.writer.inserted.isEmpty())
+        assertNotNull(h.mediaDao.get(1))
+        assertTrue(h.noFiles())
+    }
+
+    @Test
+    fun `with MANAGE_MEDIA an un-privated item never loses its original to the silent deletion`() =
+        runTest {
+            withRealReconcile()
+            h.access.canManage = true
+            givenBare(1)
+            h.enqueue(1)
+
+            assertEquals(Result.success(), run())
+
+            // The tag came off while the copy ran: reconcile cancels the item BEFORE the silent
+            // deletion, so the original is neither deleted nor restored under a new id.
+            assertTrue(sent.isEmpty())
+            assertNotNull(h.mediaDao.get(1))
+            assertTrue(h.dao.itemsByState(VaultItemState.ENCRYPTED).isEmpty())
+            assertTrue(h.writer.inserted.isEmpty())
+            assertTrue(h.noFiles())
+        }
+
+    @Test
+    fun `with MANAGE_MEDIA a private item still has its original deleted silently`() = runTest {
+        withRealReconcile()
+        h.access.canManage = true
+        given(1)
+
+        assertEquals(Result.success(), run())
+
+        assertEquals(1, sent.size)
+        assertEquals(1, h.dao.itemsByState(VaultItemState.SECURED).size)
+    }
+
+    @Test
+    fun `a restore whose private tag came back is re-secured, not finished`() = runTest {
+        val vaultId = givenRestoring(1).single()
+        val ana = db.tagDao().insert(
+            TagEntity(name = "Ana", isPrivate = true, isBuiltIn = false),
+        )
+        db.tagDao().assign(listOf(vaultId), listOf(ana))
+
+        assertEquals(Result.success(), run())
+
+        assertEquals(VaultItemState.SECURED, h.dao.item(vaultId)?.state)
+        assertTrue(h.writer.liveRows.isEmpty())
+        assertTrue(h.storage.itemFile(checkNotNull(h.dao.item(vaultId)).fileName).exists())
+    }
+
+    @Test
+    fun `a failing reconcile does not fail the pass`() = runTest {
+        reconciler = VaultReconciler { error("boom") }
+        given(1)
+
+        assertEquals(Result.success(), run())
+
+        assertTrue(h.dao.jobs().isEmpty())
     }
 }

@@ -50,6 +50,7 @@ import com.syes.mgalery.data.vault.ThumbnailMaker
 import com.syes.mgalery.data.vault.VaultContentReader
 import com.syes.mgalery.data.vault.VaultKeyProvider
 import com.syes.mgalery.data.vault.VaultMoveScheduler
+import com.syes.mgalery.data.vault.VaultReconciler
 import com.syes.mgalery.data.vault.VaultSweeper
 import com.syes.mgalery.data.vault.WorkManagerVaultMoveScheduler
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
@@ -155,6 +156,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindVaultRepository(impl: RoomVaultRepository): VaultRepository
+
+    // The repository holds no state, so the worker's reconcile may be a second instance of it.
+    @Binds
+    abstract fun bindVaultReconciler(impl: RoomVaultRepository): VaultReconciler
 
     @Binds
     @Singleton

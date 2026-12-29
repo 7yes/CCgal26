@@ -533,9 +533,62 @@ abstract class VaultDao {
             "(SELECT COUNT(*) FROM vault_item WHERE state = 'RESTORING') AS restoring, " +
             "(SELECT COUNT(*) FROM vault_item WHERE state = 'SECURED') AS secured, " +
             "(SELECT COUNT(*) FROM vault_job WHERE state = 'QUEUED' " +
-            "AND lastError = 'LOCATION_ACCESS_NEEDED') AS needsLocation",
+            "AND lastError = 'LOCATION_ACCESS_NEEDED') AS needsLocation, " +
+            "(SELECT COUNT(*) FROM vault_item WHERE state = 'RESTORING' " +
+            "AND restoreAttempts >= $VAULT_MAX_ATTEMPTS) AS stalledRestores",
     )
     abstract fun overviewCounts(): Flow<VaultCounts>
+
+    // --- Tag-driven triggers (the coordinator): what the private tags say about the rows
+
+    /**
+     * Vault items that are not being restored (SECURED or ENCRYPTED) and whose row carries NO
+     * private tag: they have to come back out. Items already RESTORING are left out on purpose:
+     * asking again for those would reset their attempts, which only an explicit user action may.
+     */
+    @Query(
+        "SELECT v.mediaId FROM vault_item v WHERE v.state != 'RESTORING' AND NOT EXISTS (" +
+            "SELECT 1 FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = v.mediaId AND t.isPrivate = 1) ORDER BY v.mediaId DESC",
+    )
+    abstract suspend fun itemsWithoutPrivateTag(): List<Long>
+
+    /**
+     * Stalled RESTORING items (out of attempts) whose row carries a private tag again and that left
+     * no pending MediaStore row behind: nothing is left to restore, they only need to go back to
+     * SECURED ([abortRestore]).
+     */
+    @Query(
+        "SELECT v.mediaId FROM vault_item v WHERE v.state = 'RESTORING' " +
+            "AND v.restoreAttempts >= $VAULT_MAX_ATTEMPTS AND v.restoreUri IS NULL AND EXISTS (" +
+            "SELECT 1 FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = v.mediaId AND t.isPrivate = 1)",
+    )
+    abstract suspend fun stalledRestoresWithPrivateTag(): List<Long>
+
+    /** RESTORING items that used up their attempts (nothing retries them but the user). */
+    @Query(
+        "SELECT mediaId FROM vault_item WHERE state = 'RESTORING' " +
+            "AND restoreAttempts >= $VAULT_MAX_ATTEMPTS ORDER BY mediaId DESC",
+    )
+    abstract suspend fun stalledRestoreIds(): List<Long>
+
+    /** Of [ids], the indexed ordinary (non-vault) pictures that carry no private tag. */
+    @Query(
+        "SELECT m.id FROM media m WHERE m.id IN (:ids) AND m.isVault = 0 AND NOT EXISTS (" +
+            "SELECT 1 FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = m.id AND t.isPrivate = 1) ORDER BY m.id",
+    )
+    abstract suspend fun ordinaryWithoutPrivateTag(ids: List<Long>): List<Long>
+
+    /** Vault items that carry [tagId] and no other private tag: deleting the tag frees them. */
+    @Query(
+        "SELECT COUNT(*) FROM vault_item v WHERE EXISTS (" +
+            "SELECT 1 FROM media_tags mt WHERE mt.mediaId = v.mediaId AND mt.tagId = :tagId) " +
+            "AND NOT EXISTS (SELECT 1 FROM media_tags mt JOIN tags t ON t.id = mt.tagId " +
+            "WHERE mt.mediaId = v.mediaId AND t.isPrivate = 1 AND t.id != :tagId)",
+    )
+    abstract suspend fun countLosingLastPrivateTag(tagId: Long): Int
 
     @Query("SELECT lastId FROM vault_sequence WHERE id = 1")
     protected abstract suspend fun lastAllocatedId(): Long?

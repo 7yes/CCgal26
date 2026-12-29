@@ -1,8 +1,11 @@
 package com.syes.mgalery.keys.manage
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -22,9 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syes.mgalery.R
@@ -130,16 +137,35 @@ private fun DeleteDialog(dialog: Dialog.Delete, onIntent: (Intent) -> Unit) {
         onDismissRequest = { onIntent(Intent.DialogDismissed) },
         title = { Text(stringResource(R.string.tags_delete_title, dialog.tag.name)) },
         text = {
-            Text(
-                pluralStringResource(
-                    R.plurals.private_tags_delete_body,
-                    dialog.count,
-                    dialog.count,
-                ),
-            )
+            Column {
+                Text(
+                    pluralStringResource(
+                        R.plurals.private_tags_delete_body,
+                        dialog.count,
+                        dialog.count,
+                    ),
+                )
+                val restored = dialog.restoredFromVault ?: 0
+                if (restored > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    // Read out when it appears: it is the part with consequences.
+                    Text(
+                        pluralStringResource(
+                            R.plurals.private_tags_delete_vault_body,
+                            restored,
+                            restored,
+                        ),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
         },
         confirmButton = {
-            TextButton(onClick = { onIntent(Intent.DeleteConfirmed) }) {
+            TextButton(
+                onClick = { onIntent(Intent.DeleteConfirmed) },
+                // Until the vault count is known the user cannot see what Delete does.
+                enabled = dialog.restoredFromVault != null,
+            ) {
                 Text(stringResource(R.string.action_delete))
             }
         },

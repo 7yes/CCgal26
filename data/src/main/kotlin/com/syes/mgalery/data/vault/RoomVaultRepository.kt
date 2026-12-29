@@ -1,6 +1,7 @@
 package com.syes.mgalery.data.vault
 
 import com.syes.mgalery.data.db.RestoreStart
+import com.syes.mgalery.data.db.VAULT_MAX_ATTEMPTS
 import com.syes.mgalery.data.db.VaultDao
 import com.syes.mgalery.data.db.VaultJobSeed
 import com.syes.mgalery.domain.model.ConsentRequest
@@ -19,7 +20,8 @@ class RoomVaultRepository @Inject constructor(
     private val storage: VaultStorage,
     private val scheduler: VaultMoveScheduler,
     private val originals: VaultOriginals,
-) : VaultRepository {
+) : VaultRepository,
+    VaultReconciler {
 
     // Name allocation checks the disk (`VaultStorage.newName`): off the caller's thread.
     override suspend fun enqueueMoveIn(mediaIds: List<Long>): Int = withContext(Dispatchers.IO) {
@@ -47,6 +49,14 @@ class RoomVaultRepository @Inject constructor(
      * already is) and the worker restores it. Anything else is skipped.
      */
     override suspend fun enqueueMoveOut(vaultIds: List<Long>): VaultMoveOutOutcome =
+        moveOut(vaultIds, explicit = true)
+
+    /**
+     * [explicit]: the user asked (an item already RESTORING gets a fresh set of attempts). A
+     * reconcile is not explicit: the attempt limit is what stops a restore that cannot work from
+     * retrying for ever, so nothing automatic may lift it.
+     */
+    private suspend fun moveOut(vaultIds: List<Long>, explicit: Boolean): VaultMoveOutOutcome =
         withContext(Dispatchers.IO) {
             // Never while the silent deletion of originals runs: cancelling an item deletes its
             // encrypted copy, and the original would be deleted right after (both copies gone).
@@ -77,7 +87,7 @@ class RoomVaultRepository @Inject constructor(
 
                         RestoreStart.ALREADY_RESTORING -> {
                             // An explicit request: a fresh set of attempts (not on resume).
-                            dao.resetRestoreAttempts(id)
+                            if (explicit) dao.resetRestoreAttempts(id)
                             handled++
                             restoring = true
                         }
@@ -89,6 +99,32 @@ class RoomVaultRepository @Inject constructor(
                 VaultMoveOutOutcome(handled, deferred)
             }
         }
+
+    override suspend fun withoutPrivateTag(mediaIds: List<Long>): List<Long> {
+        val ids = mediaIds.filter { it > 0 }.distinct()
+        return if (ids.isEmpty()) emptyList() else dao.ordinaryWithoutPrivateTag(ids)
+    }
+
+    override suspend fun reconcile(): VaultMoveOutOutcome {
+        // A stalled restore whose tag came back has nothing left to restore: back to SECURED.
+        dao.stalledRestoresWithPrivateTag().forEach { dao.abortRestore(it, null) }
+        val ids = dao.itemsWithoutPrivateTag()
+        val outcome = if (ids.isEmpty()) VaultMoveOutOutcome(0) else moveOut(ids, explicit = false)
+        // A restore a worker was not running (killed, never scheduled) keeps moving while it has
+        // attempts left; one out of attempts stays put and shows up as needing attention.
+        if (dao.runnableRestores(VAULT_MAX_ATTEMPTS).isNotEmpty()) scheduler.scheduleIfPending()
+        return outcome
+    }
+
+    override suspend fun retryStalledRestores(): VaultMoveOutOutcome {
+        val ids = dao.stalledRestoreIds()
+        return if (ids.isEmpty()) VaultMoveOutOutcome(0) else moveOut(ids, explicit = true)
+    }
+
+    override suspend fun restoredIfTagDeleted(tagId: Long): Int =
+        dao.countLosingLastPrivateTag(tagId)
+
+    override suspend fun resumePending() = scheduler.scheduleIfPending()
 
     override suspend fun secureVanishedOriginals(): Int = originals.secureVanishedOriginals()
 
@@ -102,6 +138,7 @@ class RoomVaultRepository @Inject constructor(
             restoring = it.restoring,
             secured = it.secured,
             needsLocationAccess = it.needsLocation,
+            stalledRestores = it.stalledRestores,
         )
     }.distinctUntilChanged()
 

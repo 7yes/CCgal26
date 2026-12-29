@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -149,6 +154,124 @@ fun FinishSecuringBanner(count: Int, onFinish: () -> Unit, modifier: Modifier = 
             }
         }
     }
+}
+
+/**
+ * "Securing 3 items…" / "Restoring 2 items…": what the vault is moving right now. A polite live
+ * region, so a screen reader hears the change without being interrupted.
+ */
+@Composable
+fun VaultProgressBanner(securing: Int, restoring: Int, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The text says it all: the spinner is decoration.
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp).clearAndSetSemantics { },
+                strokeWidth = 2.dp,
+            )
+            Column(
+                modifier = Modifier
+                    .padding(start = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                if (securing > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.vault_securing, securing, securing),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (restoring > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.vault_restoring, restoring, restoring),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Private items wait for the photo-location permission: the rationale and the action (the system
+ * dialog, or Settings once it will not be shown again).
+ */
+@Composable
+fun LocationAccessBanner(
+    count: Int,
+    onAllow: () -> Unit,
+    modifier: Modifier = Modifier,
+    blocked: Boolean = false,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                pluralStringResource(R.plurals.vault_location_message, count, count),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            val action = if (blocked) {
+                R.string.action_open_settings
+            } else {
+                R.string.vault_location_action
+            }
+            TextButton(onClick = onAllow) { Text(stringResource(action)) }
+        }
+    }
+}
+
+/** Restores that ran out of attempts: the items stay encrypted until the user retries. */
+@Composable
+fun StalledRestoresBanner(count: Int, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                pluralStringResource(R.plurals.vault_stalled_message, count, count),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.vault_stalled_action)) }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun VaultProgressBannerPreview() {
+    VeilTheme { VaultProgressBanner(securing = 3, restoring = 2) }
+}
+
+@PreviewLightDark
+@Composable
+private fun LocationAccessBannerPreview() {
+    VeilTheme { LocationAccessBanner(count = 2, onAllow = {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun StalledRestoresBannerPreview() {
+    VeilTheme { StalledRestoresBanner(count = 1, onRetry = {}) }
 }
 
 @PreviewLightDark

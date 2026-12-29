@@ -14,12 +14,15 @@ import com.syes.mgalery.domain.repository.MediaRepository
 import com.syes.mgalery.domain.repository.RevealSelectionRepository
 import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 
 class ObserveTags @Inject constructor(private val repository: TagRepository) {
     operator fun invoke(scope: TagScope): Flow<List<Tag>> = repository.tags(scope)
@@ -105,30 +108,60 @@ class RenameTag @Inject constructor(private val repository: TagRepository) {
 class DeleteTag @Inject constructor(
     private val repository: TagRepository,
     private val selection: RevealSelectionRepository,
+    private val vault: VaultCoordinator,
 ) {
     /**
      * False for the built-in tag (spec §3.3) or a tag that's already gone. A deleted tag leaves the
-     * reveal selection too (spec §3.5).
+     * reveal selection too (spec §3.5), and the vault items that lost their last private tag with
+     * it come back out of the vault. The confirmation's count is
+     * `VaultCoordinator.restoredByDeleting`, asked before.
      */
-    suspend operator fun invoke(tagId: Long): Boolean {
+    suspend operator fun invoke(tagId: Long): Boolean = withContext(NonCancellable) {
+        // Not cancellable: closing the screen right after the write must not leave vault items
+        // without a private tag unrestored.
         val deleted = repository.delete(tagId)
-        if (deleted) selection.setRevealed(tagId, revealed = false)
-        return deleted
+        if (deleted) {
+            try {
+                selection.setRevealed(tagId, revealed = false)
+            } finally {
+                // A failing selection store must not skip the restore.
+                vault.reconcile()
+            }
+        }
+        deleted
     }
 }
 
-class AssignTags @Inject constructor(private val repository: TagRepository) {
+class AssignTags @Inject constructor(
+    private val repository: TagRepository,
+    private val vault: VaultCoordinator,
+) {
+    /**
+     * A private tag moves the pictures that had none into the vault (decided before the write: it
+     * depends on what they carry now).
+     */
     suspend operator fun invoke(mediaIds: Collection<Long>, tagIds: Collection<Long>) {
-        if (mediaIds.isNotEmpty() && tagIds.isNotEmpty()) {
+        if (mediaIds.isEmpty() || tagIds.isEmpty()) return
+        // Not cancellable: the write and its vault trigger go together (a private picture whose
+        // move-in was dropped would stay readable by other apps).
+        withContext(NonCancellable) {
+            val toSecure = vault.candidatesToSecure(mediaIds, tagIds)
             repository.assign(mediaIds.toList(), tagIds.toList())
+            vault.secure(toSecure)
         }
     }
 }
 
-class RemoveTags @Inject constructor(private val repository: TagRepository) {
+class RemoveTags @Inject constructor(
+    private val repository: TagRepository,
+    private val vault: VaultCoordinator,
+) {
+    /** Vault items left without a private tag come back out of the vault. */
     suspend operator fun invoke(mediaIds: Collection<Long>, tagIds: Collection<Long>) {
-        if (mediaIds.isNotEmpty() && tagIds.isNotEmpty()) {
+        if (mediaIds.isEmpty() || tagIds.isEmpty()) return
+        withContext(NonCancellable) {
             repository.remove(mediaIds.toList(), tagIds.toList())
+            vault.reconcile()
         }
     }
 }

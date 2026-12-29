@@ -255,9 +255,17 @@ class VaultOriginals internal constructor(
         val fingerprint = item.originalFingerprint
         return when {
             row == null || row.isVault -> Verdict.Secured
+
             fingerprint == null || row.fingerprint != fingerprint -> Verdict.Secured
+
             row.isTrashed || !row.isAvailable -> Verdict.Wait
+
+            // Un-privated meanwhile: the reconcile gives the item back to its original, which
+            // must not be deleted (nor offered for deletion) in the meantime.
+            !dao.hasPrivateTag(item.mediaId) -> Verdict.Wait
+
             !intact(item) -> Verdict.Wait
+
             else -> Verdict.Delete(row.uri)
         }
     }

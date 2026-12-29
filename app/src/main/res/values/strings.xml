@@ -19,6 +19,10 @@
         <item quantity="one">It\'s on %d item. Items with only this private tag will become visible in Veil.</item>
         <item quantity="other">It\'s on %d items. Items with only this private tag will become visible in Veil.</item>
     </plurals>
+    <plurals name="private_tags_delete_vault_body">
+        <item quantity="one">%d encrypted item will leave the vault and become readable by other apps again.</item>
+        <item quantity="other">%d encrypted items will leave the vault and become readable by other apps again.</item>
+    </plurals>
 
     <!-- Common -->
     <string name="action_open">Open</string>
@@ -142,6 +146,24 @@
         <item quantity="other">%d private items are still readable by other apps</item>
     </plurals>
     <string name="vault_finish_securing_action">Finish securing</string>
+    <plurals name="vault_securing">
+        <item quantity="one">Securing %d item…</item>
+        <item quantity="other">Securing %d items…</item>
+    </plurals>
+    <plurals name="vault_restoring">
+        <item quantity="one">Restoring %d item…</item>
+        <item quantity="other">Restoring %d items…</item>
+    </plurals>
+    <plurals name="vault_location_message">
+        <item quantity="one">%d private item is waiting. Veil needs access to photo locations to copy it without changing it.</item>
+        <item quantity="other">%d private items are waiting. Veil needs access to photo locations to copy them without changing them.</item>
+    </plurals>
+    <string name="vault_location_action">Allow</string>
+    <plurals name="vault_stalled_message">
+        <item quantity="one">%d private item could not be restored. It stays encrypted in Veil.</item>
+        <item quantity="other">%d private items could not be restored. They stay encrypted in Veil.</item>
+    </plurals>
+    <string name="vault_stalled_action">Try again</string>
 
     <!-- Recycle bin -->
     <string name="bin_title">Recycle bin</string>

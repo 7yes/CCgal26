@@ -2,6 +2,9 @@ package com.syes.mgalery.core.vault
 
 import com.syes.mgalery.data.vault.VaultMoveScheduler
 import com.syes.mgalery.data.vault.VaultSweeper
+import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -37,12 +40,50 @@ class VaultMoveRecoveryTest {
         }
     }
 
+    private val vault = FakeVaultRepository()
+    private val coordinator = VaultCoordinator(vault, FakeTagRepository())
+
+    @Test
+    fun `reconciles once per process, after the sweep and the pending check`() = runTest {
+        val calls = mutableListOf<String>()
+        val sweeper = object : VaultSweeper {
+            override suspend fun sweepQuietly() {
+                calls += "sweep"
+            }
+        }
+        val scheduler = object : VaultMoveScheduler {
+            override fun schedule() = Unit
+
+            override suspend fun scheduleIfPending() {
+                calls += "pending"
+            }
+        }
+        vault.onReconcile = { calls += "reconcile" }
+
+        val recovery = VaultMoveRecovery(scheduler, sweeper, coordinator, backgroundScope)
+        recovery.start()
+        recovery.start()
+        runCurrent()
+
+        assertEquals(listOf("sweep", "pending", "reconcile"), calls)
+    }
+
+    @Test
+    fun `a failing pending check does not skip the reconcile`() = runTest {
+        val scheduler = CountingScheduler(IllegalStateException("db"))
+
+        VaultMoveRecovery(scheduler, CountingSweeper(), coordinator, backgroundScope).start()
+        runCurrent()
+
+        assertEquals(1, vault.reconcileCalls)
+    }
+
     @Test
     fun `sweeps the vault files once per process, before looking for pending moves`() = runTest {
         val sweeper = CountingSweeper()
         val scheduler = CountingScheduler()
 
-        val recovery = VaultMoveRecovery(scheduler, sweeper, backgroundScope)
+        val recovery = VaultMoveRecovery(scheduler, sweeper, coordinator, backgroundScope)
         recovery.start()
         recovery.start()
         runCurrent()
@@ -54,7 +95,7 @@ class VaultMoveRecoveryTest {
     @Test
     fun `checks for pending moves once per process`() = runTest {
         val scheduler = CountingScheduler()
-        val recovery = VaultMoveRecovery(scheduler, CountingSweeper(), backgroundScope)
+        val recovery = VaultMoveRecovery(scheduler, CountingSweeper(), coordinator, backgroundScope)
 
         recovery.start()
         recovery.start()
@@ -67,7 +108,7 @@ class VaultMoveRecoveryTest {
     fun `a failing check never crashes the app scope`() = runTest {
         val scheduler = CountingScheduler(IllegalStateException("db"))
 
-        VaultMoveRecovery(scheduler, CountingSweeper(), backgroundScope).start()
+        VaultMoveRecovery(scheduler, CountingSweeper(), coordinator, backgroundScope).start()
         runCurrent()
 
         assertEquals(1, scheduler.pendingChecks)

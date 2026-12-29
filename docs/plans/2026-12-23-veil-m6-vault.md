@@ -592,3 +592,97 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   `VaultAccess` and the `SingletonImageLoader` path. `VeilApp.newImageLoader` itself (a Hilt application)
   cannot be built in a JVM test; its components are covered by the fetcher tests and `diskCache(null)` is a
   Task 25 device check.
+
+## Amendments (Phase E, Task 17, 2026-12-29)
+- **`VaultCoordinator`** (`:domain`, `usecase/vault`, `@Singleton`, over `VaultRepository` + `TagRepository`; no
+  Android). The tag use cases call it, so every screen that edits tags (grid, viewer, picker, Keys browser,
+  tag managers) triggers the vault the same way, with no ViewModel plumbing:
+  `AssignTags(repo, vault)`: before the write `candidatesToSecure` (the ordinary, non-vault pictures WITHOUT a
+  private tag, only when the assigned tags hold a private one), after the write `secure` (= `enqueueMoveIn`);
+  `RemoveTags` and `DeleteTag` (when it deleted) call `reconcile()` after the write. A failure on the vault side
+  never fails or undoes the tag change (quiet; the next reconcile / the Task 21 button finds it).
+- **M4 private items are NOT auto-secured:** the candidates exclude any picture that already had a private tag,
+  so giving an old private picture a second private tag does nothing; only a picture that becomes private
+  through `AssignTags` is queued. Tags the SYNC carries by fingerprint never trigger a move-in (not an
+  `AssignTags`). A picture whose enqueue failed stays an ordinary private picture (Task 21 finds it).
+- **Reconcile** = `VaultRepository.reconcile()` (`RoomVaultRepository`, also `VaultReconciler` for the worker):
+  queues the move-out of every vault item that is SECURED or ENCRYPTED and whose row has NO private tag
+  (`VaultDao.itemsWithoutPrivateTag`), through the same path as `enqueueMoveOut` but NOT explicit. It runs at
+  process start (`VaultMoveRecovery`, after the sweep and `scheduleIfPending`), at the end of every worker pass
+  (after the silent deletion, before the sweep; failures logged by class), after every `RemoveTags` / `DeleteTag`,
+  and after the "Finish securing" dialog is answered (that is how a `deferred` item is asked again). Serialized by
+  a mutex in the coordinator. Covers: a restore deferred behind the consent dialog, a move-in that committed after
+  the user had removed the tag (an ENCRYPTED item with its original still there is simply cancelled), a failed
+  `enqueueMoveOut`, and tag edits made while the app was killed.
+- **Attempts are never reset automatically.** Reconcile skips items already RESTORING (they only get the
+  worker scheduled via `scheduleIfPending` while attempts remain) and `moveOut(..., explicit = false)` does not
+  call `resetRestoreAttempts`. Explicit resets: `enqueueMoveOut` (user) and the new `retryStalledRestores()`
+  (the "Try again" button). Model invariant **I9** (`VaultInvariantWorld.opReconcile`): a reconcile never lowers
+  the `restoreAttempts` of a RESTORING item.
+- **Stalled restores are visible:** `VaultOverview.stalledRestores` (RESTORING at the attempt limit, a subset of
+  `restoring`, part of `needsAttention`). `VaultStatus` (`VaultCoordinator.status`) is the UI's progress state:
+  `securing` (queued minus waiting-for-location, plus running), `restoring` (minus stalled), `needsLocationAccess`,
+  `failed`, `awaitingOriginalDelete`, `stalledRestores`; the groups never overlap.
+- **Tag came back during a restore:** unchanged `ReSecured` path (the worker's restore of an item with a private
+  tag re-secures it); a stalled restore whose tag came back is re-secured by the user's "Try again" (it resets
+  the attempts, the worker then answers `ReSecured`).
+- **Delete a private tag:** `restoredByDeleting(tagId)` (`VaultDao.countLosingLastPrivateTag`: vault items that
+  carry the tag and no other private tag) fills the Keys delete dialog a moment after it opens (only into the
+  dialog it was asked for): "N encrypted items will leave the vault and become readable by other apps again."
+  Order: the tag is deleted first, then reconcile restores (the plan said "first move out"; the end state is the
+  same and no data is at risk, but for the few milliseconds up to the reconcile a vault item without a private tag
+  is visible in the normal grid, as a vault row it is still decrypted only through the gate).
+- **UI (Home, in the existing banner column):** `VaultProgressBanner` ("Securing 3 items…" / "Restoring 2
+  items…", polite live region, decorative spinner) instead of a transient snackbar: a banner survives rotation and
+  does not time out, and a screen reader hears it without interruption. `LocationAccessBanner`: rationale text +
+  "Allow" (system dialog for `ACCESS_MEDIA_LOCATION` via `rememberLocationPermissionLauncher`; once the system will
+  not ask again, `isLocationBlocked`, the action reads "Open settings"); a grant calls `locationAccessGranted()`
+  = `scheduleIfPending()`; every Home resume with items waiting does the same (the user may have granted it in
+  Settings). `StalledRestoresBanner` ("N private items could not be restored. They stay encrypted in Veil. · Try
+  again"). The existing "Finish securing" banner is unchanged.
+- **Not done / limitations:** (1) no Veil-Keys-side copy of these banners (Home only; Keys browser has no banner
+  column); (2) the first move-in of a picture can still hit the location prompt only after the worker has run
+  once (the job is queued, the banner appears from the overview); (3) a stalled RESTORING item is only retried by
+  the button, there is no automatic backoff beyond the worker's own; (4) the vault row that loses its last
+  private tag through a DB-only path nobody calls reconcile for (sync carry) is found at the next start / worker
+  pass / tag edit, not instantly; (5) the invariant model drives `reconcile` but the worker in the model keeps a
+  no-op reconciler (its items are created without private tags on purpose, a real reconcile would restore them).
+- **Results:** `:domain` 123, `:data` 632, `:app` 426 tests, all green; `assembleDebug` ok; ktlint clean. New
+  tests: `VaultCoordinatorTest` (17), `TagVaultTriggersTest` (11), `VaultReconcileTest` (14), worker (+4),
+  recovery (+2), Home (+10), Private tags (+3), picker (+2), overview/status (+4), `LocationBlockedTest` (4).
+
+### Task 17 review fixes (2026-12-29)
+- **Reconcile before the silent deletion; un-privated items are never offered for deletion.** The worker now
+  runs `reconcileQuietly()` BEFORE `deleteOriginalsSilently()`, and `VaultOriginals.verdictOf` answers `Wait` for an
+  ENCRYPTED item whose vault row has no private tag (so neither the silent path nor the "Finish securing"
+  request builds a deletion for it; the reconcile cancels it back to its original). Tests: worker with
+  `canManageMedia = true` and the REAL reconciler (original kept, nothing sent, no restore written; a private item
+  still has its original deleted silently); `VaultReconcileTest` (request skips the un-privated item). Existing
+  tests that commit items without a private tag and expect a deletion now give them a private tag
+  (`VaultOriginalsTest`, `VaultPhaseCReviewTest`, worker `given`); the invariant world's `grantAll` keeps the tag
+  through the dialog. New model invariant **I10**: an original is never deleted for an item without a private tag.
+- **Location 'blocked' heuristic.** `isLocationBlocked(granted, askedBefore, rationale)`; "asked once" is persisted
+  in the existing `veil_permission_history` prefs (`location_asked`, and the media dialog's `photos_asked` counts
+  too: it requests this permission as well). Never asked is not blocked; asked with no rationale is blocked; no
+  `LocalActivity` falls back to "Open settings" at once. `locationPermissionState()` is read on every Home resume
+  (`Intent.LocationPermissionChecked`), so granting in Settings clears `locationBlocked`.
+- **Cancellation.** `AssignTags`, `RemoveTags` and `DeleteTag` run write + vault trigger in `withContext(
+  NonCancellable)`; the ViewModels (picker toggle, Keys, tag manager) go through them, so a closed screen cannot
+  drop the enqueue or leave an item RESTORING unscheduled. Tests with a gated repository and a cancelled caller.
+- **Model coverage.** The invariant world's worker runs the REAL reconciler in a third of its passes (always in
+  the settle), so reconcile + silent deletion are exercised together over the 150 seeds (I9, I10).
+- **DeleteTag** reconciles in a `finally` (a failing reveal-selection store cannot skip it). The Keys delete
+  dialog keeps Delete disabled until the vault count has loaded (`Dialog.Delete.restoredFromVault` is null while
+  loading). **Accepted exposure:** a vault row without a private tag is visible in the normal grid (metadata only:
+  placeholder name, size, date; content stays behind the gate) from the tag removal / deletion until its restore
+  runs.
+- **Stalled restore with its tag back:** the reconcile returns it to SECURED (`abortRestore`) when it has no
+  pending MediaStore row (`restoreUri` null); with a leftover pending row it stays stalled until the user's "Try
+  again" (the mover's re-secure path cleans that row). Test in `VaultReconcileTest`.
+- **Banners.** `LocationAccessBanner` and `StalledRestoresBanner` are polite live regions. Limitation:
+  `VaultProgressBanner` counts QUEUED jobs (including ones backing off after a failed attempt) as "Securing N…";
+  telling them apart would need an extra overview column (attempts > 0), not done.
+- **Deferred (not done, on purpose):** a safety valve for MASS tag loss (e.g. a bulk tag delete or a corrupt tag
+  table making every vault item look un-privated and restoring them all at once). The reconcile trusts the tag
+  table; a confirmation / rate limit before restoring many items at once is a candidate for Task 20/23.
+- **Results:** `:domain` 127, `:data` 638, `:app` 429 tests, all green; `assembleDebug` ok; ktlint clean.

@@ -12,6 +12,7 @@ import com.syes.mgalery.domain.repository.TagRepository
 import com.syes.mgalery.domain.testing.FakeLockRepository
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.privacy.ObserveAnyMediaHidden
 import com.syes.mgalery.domain.usecase.privacy.ObservePickerTags
@@ -20,6 +21,7 @@ import com.syes.mgalery.domain.usecase.tag.CreateTag
 import com.syes.mgalery.domain.usecase.tag.ObserveTagCounts
 import com.syes.mgalery.domain.usecase.tag.ObserveTags
 import com.syes.mgalery.domain.usecase.tag.RemoveTags
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.feature.tags.TagPickerContract.Effect
 import com.syes.mgalery.feature.tags.TagPickerContract.Intent
 import com.syes.mgalery.feature.tags.TagPickerContract.Row
@@ -48,6 +50,8 @@ class TagPickerViewModelTest {
     private val lock = FakeLockRepository()
     private val selection = FakeRevealSelectionRepository()
     private val appMessages = AppMessages()
+    private val vault = FakeVaultRepository()
+    private val coordinator = VaultCoordinator(vault, tags)
 
     private fun viewModel(
         vararg mediaIds: Long,
@@ -60,12 +64,39 @@ class TagPickerViewModelTest {
         ObservePickerTags(lock, tags),
         ObserveTagCounts(tags),
         CreateTag(tags, selection),
-        AssignTags(tags),
-        RemoveTags(tags),
+        AssignTags(tags, coordinator),
+        RemoveTags(tags, coordinator),
         revealedTags(lock, selection, tags),
         appMessages,
         ObserveAnyMediaHidden(hiddenTags, revealedTags(lock, selection, tags)),
     )
+
+    @Test
+    fun `giving a private tag moves the photos into the vault, removing it reconciles`() = runTest {
+        val ana = tags.add("Ana", isPrivate = true)
+        selection.state.value = setOf(ana.id)
+        lock.set(LockState.UNLOCKED)
+        val viewModel = viewModel(1, 2)
+
+        viewModel.onIntent(Intent.TagClicked(Row(ana, TagCheck.NONE)))
+
+        assertEquals(listOf(1L, 2L), vault.enqueued)
+        assertEquals(0, vault.reconcileCalls)
+
+        viewModel.onIntent(Intent.TagClicked(Row(ana, TagCheck.ALL)))
+
+        assertEquals(1, vault.reconcileCalls)
+    }
+
+    @Test
+    fun `a regular tag never touches the vault`() = runTest {
+        val beach = tags.add("Beach")
+        val viewModel = viewModel(1)
+
+        viewModel.onIntent(Intent.TagClicked(Row(beach, TagCheck.NONE)))
+
+        assertTrue(vault.calls.isEmpty())
+    }
 
     @Test
     fun `lists regular tags with how many of the photos carry each`() = runTest {

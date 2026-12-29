@@ -71,6 +71,9 @@ class VaultOriginalsTest {
         indexed: Boolean = true,
         size: Long = 1_000,
         trashed: Boolean = false,
+        // Only a private item has its original offered for deletion (an un-privated one is
+        // handed back to its original by the reconcile).
+        private: Boolean = true,
     ) {
         if (indexed) {
             mediaDao.upsert(listOf(mediaEntity(original, size = size, isTrashed = trashed)))
@@ -78,7 +81,15 @@ class VaultOriginalsTest {
         }
         mediaDao.upsert(listOf(vaultMediaEntity(vaultId)))
         dao.insertItem(vaultItemEntity(vaultId, VaultItemState.ENCRYPTED, original))
+        if (private) {
+            val tag = privateTag ?: db.tagDao().insert(
+                TagEntity(name = "Vaulted", isPrivate = true),
+            ).also { privateTag = it }
+            db.tagDao().assign(listOf(vaultId), listOf(tag))
+        }
     }
+
+    private var privateTag: Long? = null
 
     private suspend fun stateOf(vaultId: Long) = dao.item(vaultId)!!.state
 
@@ -155,6 +166,8 @@ class VaultOriginalsTest {
         for (i in 1..total) {
             dao.insertItem(vaultItemEntity(-i.toLong(), VaultItemState.ENCRYPTED, i.toLong()))
         }
+        val vaulted = db.tagDao().insert(TagEntity(name = "Vaulted", isPrivate = true))
+        db.tagDao().assign((1..total).map { -it.toLong() }, listOf(vaulted))
 
         val first = checkNotNull(originals.request())
         assertEquals(500, first.mediaIds.size)
@@ -171,8 +184,8 @@ class VaultOriginalsTest {
 
     @Test
     fun `granted with the files gone secures the items and leaves no carried tags`() = runTest {
-        givenEncrypted(-1, original = 10)
-        givenEncrypted(-2, original = 11)
+        givenEncrypted(-1, original = 10, private = false)
+        givenEncrypted(-2, original = 11, private = false)
         val secret = db.tagDao().insert(TagEntity(name = "Secret", isPrivate = true))
         val trip = db.tagDao().insert(TagEntity(name = "Trip", isPrivate = false))
         for (id in listOf(10L, 11L, -1L, -2L)) {
@@ -237,7 +250,7 @@ class VaultOriginalsTest {
 
     @Test
     fun `a file restored after securing does not get the private tag back`() = runTest {
-        givenEncrypted(-1, original = 10)
+        givenEncrypted(-1, original = 10, private = false)
         val secret = db.tagDao().insert(TagEntity(name = "Secret", isPrivate = true))
         val trip = db.tagDao().insert(TagEntity(name = "Trip", isPrivate = false))
         db.tagDao().assign(listOf(10L, -1L), listOf(secret, trip))

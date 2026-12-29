@@ -8,6 +8,7 @@ import com.syes.mgalery.domain.usecase.tag.CreateTag
 import com.syes.mgalery.domain.usecase.tag.DeleteTag
 import com.syes.mgalery.domain.usecase.tag.ObservePrivateTagsWithCounts
 import com.syes.mgalery.domain.usecase.tag.RenameTag
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.keys.manage.PrivateTagsContract.Dialog
 import com.syes.mgalery.keys.manage.PrivateTagsContract.Effect
 import com.syes.mgalery.keys.manage.PrivateTagsContract.Intent
@@ -28,6 +29,7 @@ class PrivateTagsViewModel @Inject constructor(
     private val createTag: CreateTag,
     private val renameTag: RenameTag,
     private val deleteTag: DeleteTag,
+    private val vault: VaultCoordinator,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** A save in flight: a double tap on Create / Save must not run it twice. */
@@ -66,16 +68,37 @@ class PrivateTagsViewModel @Inject constructor(
 
             is Intent.DeleteClicked -> if (!intent.item.tag.isBuiltIn) {
                 showDialog(Dialog.Delete(intent.item.tag, intent.item.count))
+                countVaultItemsFreed(intent.item.tag.id)
             }
 
             Intent.DeleteConfirmed -> {
                 val delete = currentState.dialog as? Dialog.Delete ?: return
+                // The user has not seen what the deletion does to the vault yet.
+                if (delete.restoredFromVault == null) return
                 showDialog(null)
                 // DeleteTag also turns the tag's Show in Veil switch off.
                 viewModelScope.launch { deleteTag(delete.tag.id) }
             }
 
             Intent.DialogDismissed -> showDialog(null)
+        }
+    }
+
+    /**
+     * The confirmation also says how many encrypted items leave the vault with the tag. It fills
+     * in a moment after the dialog opens (a query), and only into the dialog it was asked for.
+     */
+    private fun countVaultItemsFreed(tagId: Long) {
+        viewModelScope.launch {
+            val freed = vault.restoredByDeleting(tagId)
+            reduce {
+                val open = dialog
+                if (open is Dialog.Delete && open.tag.id == tagId) {
+                    copy(dialog = open.copy(restoredFromVault = freed))
+                } else {
+                    this
+                }
+            }
         }
     }
 

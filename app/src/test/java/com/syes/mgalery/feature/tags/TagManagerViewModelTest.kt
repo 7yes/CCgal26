@@ -4,10 +4,12 @@ import com.syes.mgalery.domain.model.TagNameError
 import com.syes.mgalery.domain.model.TagWithCount
 import com.syes.mgalery.domain.testing.FakeRevealSelectionRepository
 import com.syes.mgalery.domain.testing.FakeTagRepository
+import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.testing.revealedTags
 import com.syes.mgalery.domain.usecase.tag.DeleteTag
 import com.syes.mgalery.domain.usecase.tag.ObserveTagsWithCounts
 import com.syes.mgalery.domain.usecase.tag.RenameTag
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.feature.tags.TagManagerContract.Dialog
 import com.syes.mgalery.feature.tags.TagManagerContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -29,7 +31,11 @@ class TagManagerViewModelTest {
     private fun viewModel() = TagManagerViewModel(
         ObserveTagsWithCounts(tags, revealedTags(tags = tags)),
         RenameTag(tags),
-        DeleteTag(tags, FakeRevealSelectionRepository()),
+        DeleteTag(
+            tags,
+            FakeRevealSelectionRepository(),
+            VaultCoordinator(FakeVaultRepository(), tags),
+        ),
     )
 
     @Test

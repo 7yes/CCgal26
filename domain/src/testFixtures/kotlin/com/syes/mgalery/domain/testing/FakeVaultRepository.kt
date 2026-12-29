@@ -34,7 +34,15 @@ class FakeVaultRepository(initial: VaultOverview = VaultOverview.EMPTY) : VaultR
         if (granted) request.mediaIds.size else 0
     }
 
+    /** When set, [enqueueMoveIn] throws it (a failing database). */
+    var enqueueFailure: Exception? = null
+
+    /** Runs at the start of [enqueueMoveIn] (e.g. to observe what is stored by then). */
+    var onEnqueue: suspend () -> Unit = {}
+
     override suspend fun enqueueMoveIn(mediaIds: List<Long>): Int {
+        onEnqueue()
+        enqueueFailure?.let { throw it }
         calls += mediaIds
         val fresh = mediaIds.filter { it !in enqueued }.distinct()
         enqueued += fresh
@@ -73,6 +81,55 @@ class FakeVaultRepository(initial: VaultOverview = VaultOverview.EMPTY) : VaultR
             vanishedToSecure = 0
         }
         return secured
+    }
+
+    /** Positive ids that already carry a private tag (what [withoutPrivateTag] leaves out). */
+    val alreadyPrivate = mutableSetOf<Long>()
+
+    /** Every [withoutPrivateTag] argument, as received. */
+    val withoutPrivateTagCalls = mutableListOf<List<Long>>()
+
+    override suspend fun withoutPrivateTag(mediaIds: List<Long>): List<Long> {
+        withoutPrivateTagCalls += mediaIds
+        return mediaIds.filter { it > 0 && it !in alreadyPrivate }.distinct()
+    }
+
+    /** What the next [reconcile] answers. */
+    var reconcileOutcome = VaultMoveOutOutcome(0)
+
+    /** What [reconcile] does besides answering (e.g. fail, or record a call order). */
+    var onReconcile: suspend () -> Unit = {}
+
+    var reconcileCalls = 0
+        private set
+
+    override suspend fun reconcile(): VaultMoveOutOutcome {
+        reconcileCalls++
+        onReconcile()
+        return reconcileOutcome
+    }
+
+    /** What [restoredIfTagDeleted] answers, by tag id. */
+    val restoredByTag = mutableMapOf<Long, Int>()
+
+    override suspend fun restoredIfTagDeleted(tagId: Long): Int = restoredByTag[tagId] ?: 0
+
+    var retryCalls = 0
+        private set
+
+    /** What [retryStalledRestores] answers. */
+    var retryOutcome = VaultMoveOutOutcome(0)
+
+    override suspend fun retryStalledRestores(): VaultMoveOutOutcome {
+        retryCalls++
+        return retryOutcome
+    }
+
+    var resumeCalls = 0
+        private set
+
+    override suspend fun resumePending() {
+        resumeCalls++
     }
 
     override fun observeOverview(): Flow<VaultOverview> = overview

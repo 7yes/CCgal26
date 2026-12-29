@@ -13,6 +13,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.syes.mgalery.data.db.TagEntity
 import com.syes.mgalery.data.db.VaultItemEntity
 import com.syes.mgalery.data.db.VaultItemState
 import com.syes.mgalery.data.db.VaultJobState
@@ -67,12 +68,25 @@ class VaultPhaseCReviewTest {
     @After
     fun tearDown() = db.close()
 
+    private var privateTag: Long? = null
+
     /** ENCRYPTED, original indexed AND in MediaStore. */
-    private suspend fun givenEncrypted(originalId: Long = 1, trashed: Boolean = false): Long {
+    private suspend fun givenEncrypted(
+        originalId: Long = 1,
+        trashed: Boolean = false,
+        // Only a private item has its original offered for deletion.
+        private: Boolean = true,
+    ): Long {
         h.givenOriginal(originalId, bytes)
         h.source.add(mediaRow(originalId, size = bytes.size.toLong()))
         val vaultId = h.enqueue(originalId).vaultId
         check(h.mover.moveIn(originalId) is MoveInResult.Committed)
+        if (private) {
+            val tag = privateTag ?: db.tagDao().insert(
+                TagEntity(name = "Vaulted", isPrivate = true, isBuiltIn = false),
+            ).also { privateTag = it }
+            db.tagDao().assign(listOf(vaultId), listOf(tag))
+        }
         if (trashed) {
             // Another app puts the original in the system bin.
             h.source.add(mediaRow(originalId, size = bytes.size.toLong(), isTrashed = true))
@@ -119,7 +133,7 @@ class VaultPhaseCReviewTest {
     @Test
     fun `an ENCRYPTED item whose original sits in the bin is restored, not cancelled`() =
         runBlocking {
-            val vaultId = givenEncrypted(trashed = true)
+            val vaultId = givenEncrypted(trashed = true, private = false)
             val repo = RoomVaultRepository(h.dao, h.storage, FakeVaultMoveScheduler(), h.originals)
 
             repo.enqueueMoveOut(listOf(vaultId))
@@ -280,6 +294,7 @@ class VaultPhaseCReviewTest {
                     h.access,
                     RoomVaultSweeper(h.dao, h.storage),
                     h.reader,
+                    { VaultMoveOutOutcome(0) },
                 )
             },
         ).build()

@@ -150,6 +150,7 @@ class VaultMoveWorker @AssistedInject constructor(
     private val access: MediaAccessRepository,
     private val sweeper: VaultSweeper,
     private val reader: OriginalReader,
+    private val reconciler: VaultReconciler,
 ) : CoroutineWorker(context, params) {
 
     private val notifications = VaultNotifications(applicationContext)
@@ -216,6 +217,11 @@ class VaultMoveWorker @AssistedInject constructor(
             processed++
         }
         if (foreground) notifications.update(processed, processed, restoring)
+        // BEFORE the silent deletion: a vault item that ended up without a private tag (the tag
+        // came off while its move-in ran, a restore was deferred behind the consent dialog) is
+        // never forgotten, and its original must not be deleted only to be restored under a new
+        // id (the deletion also skips such items).
+        reconcileQuietly()
         deleteOriginalsSilently()
         sweeper.sweepQuietly()
         return if (retryLater) Result.retry() else Result.success()
@@ -241,6 +247,16 @@ class VaultMoveWorker @AssistedInject constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Silent deletion of originals failed (${e.javaClass.simpleName})")
+        }
+    }
+
+    private suspend fun reconcileQuietly() {
+        try {
+            reconciler.reconcile()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Vault reconcile failed (${e.javaClass.simpleName})")
         }
     }
 

@@ -23,9 +23,9 @@ import com.syes.mgalery.domain.usecase.privacy.LockVeil
 import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.privacy.UnlockVeil
 import com.syes.mgalery.domain.usecase.vault.CompleteVaultOriginalsDelete
-import com.syes.mgalery.domain.usecase.vault.ObserveVaultOverview
 import com.syes.mgalery.domain.usecase.vault.RequestVaultOriginalsDelete
 import com.syes.mgalery.domain.usecase.vault.SecureVanishedVaultOriginals
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.feature.home.HomeContract.Effect
 import com.syes.mgalery.feature.home.HomeContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
@@ -62,7 +62,7 @@ class HomeViewModelTest {
         DeviceSecurity { secure },
         appMessages,
         GetLockCount(lock),
-        ObserveVaultOverview(vault),
+        VaultCoordinator(vault, tags),
         RequestVaultOriginalsDelete(vault),
         CompleteVaultOriginalsDelete(vault),
         SecureVanishedVaultOriginals(vault),
@@ -419,6 +419,119 @@ class HomeViewModelTest {
         viewModel.onIntent(Intent.OriginalsConsentResult(granted = true))
 
         assertTrue(vault.originalsCompleted.isEmpty())
+    }
+
+    @Test
+    fun `the answer to the originals dialog reconciles what waited behind it`() = runTest {
+        pending(1)
+        vault.originalsRequest = fakeVaultOriginalsRequest(4)
+        val viewModel = viewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.FinishSecuringClicked)
+            awaitItem()
+        }
+        assertEquals(0, vault.reconcileCalls)
+
+        viewModel.onIntent(Intent.OriginalsConsentResult(granted = false))
+
+        assertEquals(1, vault.reconcileCalls)
+    }
+
+    // --- Vault progress and the location prompt
+
+    @Test
+    fun `progress follows the vault`() = runTest {
+        val viewModel = viewModel()
+
+        vault.overview.value = VaultOverview.EMPTY.copy(
+            queued = 3,
+            running = 1,
+            restoring = 2,
+            needsLocationAccess = 1,
+            stalledRestores = 1,
+        )
+
+        val state = viewModel.state.value
+        assertEquals(3, state.securing)
+        assertEquals(1, state.restoring)
+        assertEquals(1, state.locationWaiting)
+        assertEquals(1, state.stalledRestores)
+    }
+
+    @Test
+    fun `allow asks for the location permission`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.AllowLocationClicked)
+            assertEquals(Effect.RequestLocationPermission, awaitItem())
+        }
+    }
+
+    @Test
+    fun `a grant runs the waiting moves`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.LocationPermissionResult(granted = true, blocked = false))
+
+        assertEquals(1, vault.resumeCalls)
+        assertFalse(viewModel.state.value.locationBlocked)
+    }
+
+    @Test
+    fun `a refusal runs nothing, and once blocked allow opens settings`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.LocationPermissionResult(granted = false, blocked = false))
+        assertFalse(viewModel.state.value.locationBlocked)
+        viewModel.onIntent(Intent.LocationPermissionResult(granted = false, blocked = true))
+
+        assertEquals(0, vault.resumeCalls)
+        assertTrue(viewModel.state.value.locationBlocked)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.AllowLocationClicked)
+            assertEquals(Effect.OpenAppSettings, awaitItem())
+        }
+    }
+
+    @Test
+    fun `the permission state read on resume sets and clears blocked`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.LocationPermissionChecked(granted = false, blocked = true))
+        assertTrue(viewModel.state.value.locationBlocked)
+
+        // Granted in Settings meanwhile.
+        viewModel.onIntent(Intent.LocationPermissionChecked(granted = true, blocked = false))
+        assertFalse(viewModel.state.value.locationBlocked)
+    }
+
+    @Test
+    fun `resuming with moves waiting for the permission retries them`() = runTest {
+        vault.overview.value = VaultOverview.EMPTY.copy(queued = 2, needsLocationAccess = 2)
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.Resumed)
+
+        assertEquals(1, vault.resumeCalls)
+    }
+
+    @Test
+    fun `resuming with nothing waiting does not touch the vault`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.Resumed)
+
+        assertEquals(0, vault.resumeCalls)
+    }
+
+    @Test
+    fun `retry restores is the user's explicit request`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onIntent(Intent.RetryRestoresClicked)
+
+        assertEquals(1, vault.retryCalls)
     }
 
     @Test

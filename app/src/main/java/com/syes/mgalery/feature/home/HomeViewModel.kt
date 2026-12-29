@@ -17,9 +17,9 @@ import com.syes.mgalery.domain.usecase.privacy.ObserveLockState
 import com.syes.mgalery.domain.usecase.privacy.ObserveRevealedTags
 import com.syes.mgalery.domain.usecase.privacy.UnlockVeil
 import com.syes.mgalery.domain.usecase.vault.CompleteVaultOriginalsDelete
-import com.syes.mgalery.domain.usecase.vault.ObserveVaultOverview
 import com.syes.mgalery.domain.usecase.vault.RequestVaultOriginalsDelete
 import com.syes.mgalery.domain.usecase.vault.SecureVanishedVaultOriginals
+import com.syes.mgalery.domain.usecase.vault.VaultCoordinator
 import com.syes.mgalery.feature.home.HomeContract.Effect
 import com.syes.mgalery.feature.home.HomeContract.Intent
 import com.syes.mgalery.feature.home.HomeContract.State
@@ -42,7 +42,7 @@ class HomeViewModel @Inject constructor(
     private val deviceSecurity: DeviceSecurity,
     private val appMessages: AppMessages,
     private val getLockCount: GetLockCount,
-    observeVaultOverview: ObserveVaultOverview,
+    private val vault: VaultCoordinator,
     private val requestVaultOriginalsDelete: RequestVaultOriginalsDelete,
     private val completeVaultOriginalsDelete: CompleteVaultOriginalsDelete,
     private val secureVanishedVaultOriginals: SecureVanishedVaultOriginals,
@@ -76,9 +76,17 @@ class HomeViewModel @Inject constructor(
                 reduce { copy(unlocked = unlocked, revealedCount = count) }
             }
             .launchIn(viewModelScope)
-        observeVaultOverview()
-            .onEach { overview ->
-                reduce { copy(pendingOriginals = overview.awaitingOriginalDelete) }
+        vault.status
+            .onEach { status ->
+                reduce {
+                    copy(
+                        pendingOriginals = status.awaitingOriginalDelete,
+                        securing = status.securing,
+                        restoring = status.restoring,
+                        locationWaiting = status.needsLocationAccess,
+                        stalledRestores = status.stalledRestores,
+                    )
+                }
             }
             .launchIn(viewModelScope)
         // Originals that vanished meanwhile need no consent: the banner count drops without a tap.
@@ -98,6 +106,11 @@ class HomeViewModel @Inject constructor(
             Intent.Resumed -> {
                 promptPending = false
                 refreshAccess()
+                // The permission may have been granted in Settings meanwhile: the waiting moves
+                // run now (a no-op when a worker is already running or none is pending).
+                if (currentState.locationWaiting > 0) {
+                    viewModelScope.launch { vault.locationAccessGranted() }
+                }
             }
 
             Intent.GrantAccessClicked ->
@@ -132,6 +145,25 @@ class HomeViewModel @Inject constructor(
             Intent.FinishSecuringClicked -> finishSecuring()
 
             is Intent.OriginalsConsentResult -> onOriginalsConsentResult(intent.granted)
+
+            Intent.AllowLocationClicked -> emit(
+                if (currentState.locationBlocked) {
+                    Effect.OpenAppSettings
+                } else {
+                    Effect.RequestLocationPermission
+                },
+            )
+
+            is Intent.LocationPermissionResult -> {
+                reduce { copy(locationBlocked = !intent.granted && intent.blocked) }
+                // The queued moves run again right away.
+                if (intent.granted) viewModelScope.launch { vault.locationAccessGranted() }
+            }
+
+            is Intent.LocationPermissionChecked ->
+                reduce { copy(locationBlocked = !intent.granted && intent.blocked) }
+
+            Intent.RetryRestoresClicked -> viewModelScope.launch { vault.retryStalledRestores() }
         }
     }
 
@@ -166,6 +198,8 @@ class HomeViewModel @Inject constructor(
             // overview drops the secured ones; any MediaStore kept stay on the banner.
             completeVaultOriginalsDelete(request, granted)
             if (!granted) appMessages.post(AppMessage.Cancelled)
+            // An item whose restore waited behind this dialog is decided now.
+            vault.reconcile()
         }
     }
 

@@ -136,6 +136,8 @@ data class VaultCounts(
     val secured: Int,
     /** QUEUED jobs waiting for the location permission (a subset of [queued]). */
     val needsLocation: Int = 0,
+    /** RESTORING items out of attempts (a subset of [restoring]). */
+    val stalledRestores: Int = 0,
 )
 
 /** Outcome of `VaultDao.beginRestore`. */
