@@ -18,6 +18,8 @@ object DetailsContract {
         val details: MediaDetails? = null,
         val tags: List<Tag> = emptyList(),
         val hidden: Boolean? = false,
+        /** The item lives in the encrypted vault (negative id): its details come from the blob. */
+        val storedEncrypted: Boolean = false,
     ) : UiState
 
     sealed interface Intent : UiIntent {

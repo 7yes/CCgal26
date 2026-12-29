@@ -23,6 +23,13 @@ sealed interface TrashMessage {
     data class Deleted(val count: Int) : TrashMessage
 
     data object Cancelled : TrashMessage
+
+    /**
+     * Share or delete was asked for an item stored in the encrypted vault. Both are routed properly
+     * in plan Tasks 18 (delete) and 19 (share); until then they are refused here, never run against
+     * MediaStore.
+     */
+    data object NotAvailableForPrivate : TrashMessage
 }
 
 /** Shows [message] in place of the current one; returns true when the user tapped Undo. */
@@ -44,6 +51,9 @@ suspend fun SnackbarHostState.showTrashMessage(
             resources.getQuantityString(R.plurals.trash_deleted, message.count, message.count)
 
         TrashMessage.Cancelled -> resources.getString(R.string.trash_cancelled)
+
+        TrashMessage.NotAvailableForPrivate ->
+            resources.getString(R.string.private_item_not_available_yet)
     }
     val undo = if (message is TrashMessage.MovedToBin) {
         resources.getString(R.string.action_undo)

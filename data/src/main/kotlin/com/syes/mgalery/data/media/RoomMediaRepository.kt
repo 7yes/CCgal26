@@ -11,6 +11,9 @@ import com.syes.mgalery.data.db.MediaWithFavorite
 import com.syes.mgalery.data.db.toColumn
 import com.syes.mgalery.data.sync.MediaStoreSource
 import com.syes.mgalery.data.sync.MediaSyncer
+import com.syes.mgalery.data.vault.VaultAccessException
+import com.syes.mgalery.data.vault.VaultContentReader
+import com.syes.mgalery.data.vault.VaultKeyException
 import com.syes.mgalery.domain.model.Album
 import com.syes.mgalery.domain.model.Albums
 import com.syes.mgalery.domain.model.MediaDetails
@@ -35,6 +38,7 @@ class RoomMediaRepository @Inject constructor(
     private val syncer: MediaSyncer,
     private val source: MediaStoreSource,
     private val detailsReader: MediaDetailsReader,
+    private val vaultReader: VaultContentReader,
 ) : MediaRepository {
 
     override fun pagedMedia(
@@ -139,7 +143,21 @@ class RoomMediaRepository @Inject constructor(
 
     override suspend fun details(mediaId: Long): MediaDetails? {
         val entity = dao.get(mediaId) ?: return null
+        if (entity.isVault || mediaId < 0) return vaultDetails(mediaId)
         return withContext(Dispatchers.IO) { detailsReader.read(entity) }
+    }
+
+    /**
+     * A vault item has no MediaStore uri: its details come from the encrypted blob. A closed gate,
+     * a missing item, a corrupt blob or missing keys all read as "not available" (null); nothing
+     * about the item is logged.
+     */
+    private suspend fun vaultDetails(vaultId: Long): MediaDetails? = try {
+        vaultReader.details(vaultId)
+    } catch (_: VaultAccessException) {
+        null
+    } catch (_: VaultKeyException) {
+        null
     }
 
     override suspend fun toggleFavorites(mediaIds: List<Long>) {

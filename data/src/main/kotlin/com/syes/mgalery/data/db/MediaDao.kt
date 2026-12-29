@@ -5,8 +5,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 private const val FROM_WITH_FAVORITES = "FROM media m LEFT JOIN favorites f ON f.mediaId = m.id"
@@ -64,6 +66,10 @@ private const val M_IS_DONOR =
  */
 @Dao
 interface MediaDao {
+
+    /** `PRAGMA wal_checkpoint(...)`: the first column is the busy flag (see [checkpointUntilTruncated]). */
+    @RawQuery
+    suspend fun walCheckpoint(query: SupportSQLiteQuery): Int
 
     @Query(
         "SELECT $ROW_COLUMNS $FROM_WITH_FAVORITES WHERE $VISIBLE AND $FILTER AND $TYPE_MATCH $NEWEST_FIRST",

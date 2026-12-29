@@ -80,6 +80,77 @@ class GridViewModelTest {
         FilterVisible(mediaRepository, revealed),
     )
 
+    private fun withVaultItem() {
+        media.items.value = (1L..3L).map { mediaItem(it) } +
+            mediaItem(-1, isVault = true)
+    }
+
+    @Test
+    fun `sharing a selection with a vault item is refused with a message and no share`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, -1L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            expectNoEvents()
+        }
+        // The selection stays so the user can trim it.
+        assertEquals(setOf(1L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `deleting a selection with a vault item never reaches the trash`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(2L, -1L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteSelected)
+            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            expectNoEvents()
+        }
+        assertEquals(setOf(2L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `share and delete of normal items are unaffected by vault items elsewhere`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L)))
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            assertEquals(
+                Effect.Share(listOf(ShareItem(media.items.value[0].uri, "image/jpeg"))),
+                awaitItem(),
+            )
+            viewModel.onIntent(Intent.SelectionChanged(setOf(2L)))
+            viewModel.onIntent(Intent.DeleteSelected)
+            assertEquals(
+                Effect.LaunchConsent(FakeConsentRequest(ConsentKind.TRASH, listOf(2L))),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `selection favorite and tags work on a vault item like on any row`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.PhotoClicked(-1))
+        viewModel.effects.test {
+            assertEquals(Effect.OpenViewer(-1, MediaTypeFilter.All), awaitItem())
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            assertEquals(true, viewModel.state.value.selecting)
+            viewModel.onIntent(Intent.FavoriteSelected)
+            assertTrue(media.items.value.single { it.id == -1L }.isFavorite)
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            viewModel.onIntent(Intent.TagSelected)
+            assertEquals(Effect.OpenTagPicker(listOf(-1L)), awaitItem())
+        }
+    }
+
     @Test
     fun `columns follow the saved setting`() = runTest {
         assertEquals(3, viewModel().state.value.columns)

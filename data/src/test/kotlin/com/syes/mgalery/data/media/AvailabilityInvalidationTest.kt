@@ -96,6 +96,7 @@ class AvailabilityInvalidationTest {
             syncer,
             source,
             MediaDetailsReader(ApplicationProvider.getApplicationContext()),
+            FakeVaultContentReader(),
         )
         val presenter = object : PagingDataPresenter<MediaItem>(Dispatchers.Unconfined) {
             override suspend fun presentPagingDataEvent(event: PagingDataEvent<MediaItem>) = Unit

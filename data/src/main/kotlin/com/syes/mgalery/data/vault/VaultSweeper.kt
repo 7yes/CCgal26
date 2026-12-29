@@ -33,6 +33,9 @@ class RoomVaultSweeper @Inject constructor(
     override suspend fun sweepQuietly() {
         try {
             sweep()
+            // Also the retry of a truncating checkpoint a busy reader refused earlier (it holds the
+            // deleted originals' names in the log): every worker pass and every process start.
+            dao.scrubWal()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

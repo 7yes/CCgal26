@@ -63,6 +63,7 @@ import com.syes.mgalery.R
 import com.syes.mgalery.core.image.thumbnailCacheKey
 import com.syes.mgalery.core.paging.peekOrNull
 import com.syes.mgalery.core.privacy.LocalHidePrivate
+import com.syes.mgalery.core.privacy.isPrivate
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.designsystem.component.MediaThumbnailImage
 import com.syes.mgalery.designsystem.component.ShimmerBox
@@ -250,7 +251,7 @@ private fun PhotoCell(
     onSelect: (() -> Unit)?,
 ) {
     // A locked Veil never draws a private photo, even from a page loaded before the lock.
-    if (photo.hasPrivateTags && LocalHidePrivate.current) {
+    if (photo.isPrivate && LocalHidePrivate.current) {
         Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant))
         return
     }
@@ -287,7 +288,8 @@ private fun PhotoCell(
         if (selecting) {
             SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
-        if (photo.hasPrivateTags) {
+        // A vault item is private even if its tags are momentarily gone (see MediaItem.isPrivate).
+        if (photo.isPrivate) {
             PrivateBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
         if (photo.type == MediaType.Video) {

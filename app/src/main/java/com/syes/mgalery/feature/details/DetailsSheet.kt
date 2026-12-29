@@ -102,10 +102,21 @@ fun DetailsContent(state: State, onIntent: (Intent) -> Unit, modifier: Modifier 
 
             else -> {
                 DetailsRows(details, onIntent)
+                if (state.storedEncrypted) StoredEncrypted()
                 DetailTags(state.tags)
             }
         }
     }
+}
+
+@Composable
+private fun StoredEncrypted() {
+    Text(
+        stringResource(R.string.details_stored_encrypted),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 8.dp),
+    )
 }
 
 @Composable

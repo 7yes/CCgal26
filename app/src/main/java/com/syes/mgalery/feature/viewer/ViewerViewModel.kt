@@ -5,6 +5,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.trash.TrashActions
+import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
@@ -62,17 +63,24 @@ class ViewerViewModel @AssistedInject constructor(
             is Intent.ToggleFavorite ->
                 viewModelScope.launch { toggleFavorite(listOf(intent.media.id)) }
 
-            is Intent.ShareClicked -> emit(
-                Effect.Share(listOf(ShareItem(intent.media.uri, intent.media.mimeType))),
-            )
+            // Vault items are shared through plan Task 19; until then nothing reaches MediaStore.
+            is Intent.ShareClicked -> if (intent.media.isVault) {
+                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
+            } else {
+                emit(Effect.Share(listOf(ShareItem(intent.media.uri, intent.media.mimeType))))
+            }
 
             is Intent.TagsClicked -> emit(Effect.OpenTags(intent.media.id))
 
             is Intent.DetailsClicked -> emit(Effect.OpenDetails(intent.media.id))
 
             // The pager drops the picture when Room invalidates; the last one closes the viewer.
-            is Intent.DeleteClicked ->
+            // Vault items are deleted through plan Task 18 (no bin); until then never trashed.
+            is Intent.DeleteClicked -> if (intent.media.isVault) {
+                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
+            } else {
                 launchConsent { trashActions.moveToTrash(listOf(intent.media.id)) }
+            }
 
             is Intent.ConsentResult -> viewModelScope.launch {
                 trashActions.onResult(intent.granted)?.let { emit(Effect.ShowMessage(it)) }

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.core.net.toUri
 import com.syes.mgalery.R
+import com.syes.mgalery.core.image.isVaultUri
 import com.syes.mgalery.core.privacy.LocalOnLeavingApp
 import com.syes.mgalery.domain.model.ShareItem
 import kotlinx.coroutines.launch
@@ -57,6 +58,10 @@ private fun ShareItem.exactMimeType(): String {
 /** The system Sharesheet for one or many pictures and videos (spec §6.6). */
 fun shareMediaIntent(items: List<ShareItem>): Intent {
     require(items.isNotEmpty()) { "Nothing to share" }
+    // Defence in depth: a vault uri only the app can open must never reach ACTION_SEND, even if a
+    // caller forgets the ViewModel guard. Plan Task 19 replaces this with token-granted provider
+    // uris (VaultShareProvider); the message names no item.
+    require(items.none { isVaultUri(it.uri) }) { "Private items cannot be shared this way" }
     val uris = items.map { it.uri.toUri() }
     val send = if (uris.size == 1) {
         Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.single())

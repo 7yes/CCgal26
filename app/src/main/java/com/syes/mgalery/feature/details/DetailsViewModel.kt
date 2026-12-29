@@ -3,6 +3,7 @@ package com.syes.mgalery.feature.details
 import androidx.lifecycle.viewModelScope
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.privacy.PrivacyMode
+import com.syes.mgalery.core.privacy.isVaultId
 import com.syes.mgalery.domain.model.TagScope
 import com.syes.mgalery.domain.usecase.media.GetMediaDetails
 import com.syes.mgalery.domain.usecase.privacy.ObserveMediaHidden
@@ -29,7 +30,10 @@ class DetailsViewModel @AssistedInject constructor(
     observeVisibleMediaTags: ObserveVisibleMediaTags,
     observeMediaHidden: ObserveMediaHidden,
 ) : MviViewModel<State, Intent, Effect>(
-    State(hidden = if (mode == PrivacyMode.VEIL) null else false),
+    State(
+        hidden = if (mode == PrivacyMode.VEIL) null else false,
+        storedEncrypted = isVaultId(mediaId),
+    ),
 ) {
 
     /** The details load; in Veil only while the picture is known to be visible. */

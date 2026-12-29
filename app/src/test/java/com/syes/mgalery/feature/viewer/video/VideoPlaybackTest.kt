@@ -18,6 +18,34 @@ class VideoPlaybackTest {
     }
 
     @Test
+    fun `a closed vault gate releases a vault player and nothing else`() {
+        assertTrue(shouldReleaseForVaultGate(gateOpen = false, playsVault = true))
+        assertFalse(shouldReleaseForVaultGate(gateOpen = false, playsVault = false))
+        assertFalse(shouldReleaseForVaultGate(gateOpen = true, playsVault = true))
+        assertFalse(shouldReleaseForVaultGate(gateOpen = true, playsVault = false))
+    }
+
+    @Test
+    fun `no player is held for a vault video while the gate is closed`() {
+        assertFalse(
+            shouldHoldPlayer(
+                settledOnVideo = true,
+                started = true,
+                locked = false,
+                vaultClosed = true,
+            ),
+        )
+        assertTrue(
+            shouldHoldPlayer(
+                settledOnVideo = true,
+                started = true,
+                locked = false,
+                vaultClosed = false,
+            ),
+        )
+    }
+
+    @Test
     fun `a lifecycle pause remembers the intent from before it`() {
         assertTrue(playIntentAfterRelease(pausedWhilePlaying = true, playWhenReady = false))
         assertFalse(playIntentAfterRelease(pausedWhilePlaying = false, playWhenReady = false))

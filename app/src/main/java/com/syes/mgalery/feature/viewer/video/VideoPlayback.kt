@@ -68,8 +68,16 @@ fun pageOwnsPlayer(playerMediaId: Long, pageMediaId: Long): Boolean =
  * Whether a player may exist right now. Only the page the pager settled on counts, so pre-fetched
  * neighbours never get one; a stopped app or an engaged lock gives it up.
  */
-fun shouldHoldPlayer(settledOnVideo: Boolean, started: Boolean, locked: Boolean): Boolean =
-    settledOnVideo && started && !locked
+fun shouldHoldPlayer(
+    settledOnVideo: Boolean,
+    started: Boolean,
+    locked: Boolean,
+    vaultClosed: Boolean = false,
+): Boolean = settledOnVideo && started && !locked && !vaultClosed
+
+/** Whether the player must be released now that the vault gate is [gateOpen] or closed. */
+fun shouldReleaseForVaultGate(gateOpen: Boolean, playsVault: Boolean): Boolean =
+    !gateOpen && playsVault
 
 /**
  * Final gate before building a player: [hold] comes from the last composition and may be stale

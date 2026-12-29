@@ -12,6 +12,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import com.syes.mgalery.AppShellViewModel
 import com.syes.mgalery.R
+import com.syes.mgalery.core.media.LocalVaultPlayback
+import com.syes.mgalery.core.media.VaultPlayback
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.privacy.LocalHidePrivate
 import com.syes.mgalery.core.privacy.rememberUnlockPrompt
@@ -23,6 +25,7 @@ import com.syes.mgalery.keys.gate.KeysGateScreen
 import com.syes.mgalery.keys.gate.KeysGateViewModel
 import com.syes.mgalery.navigation.KeysNavigation
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * "Veil Keys": a second launcher entry (own icon, label and task) that manages which private tags
@@ -34,13 +37,19 @@ class KeysActivity : FragmentActivity() {
     private val shellViewModel: AppShellViewModel by viewModels()
     private val gateViewModel: KeysGateViewModel by viewModels()
 
+    @Inject
+    lateinit var vaultPlayback: VaultPlayback
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) gateViewModel.onIntent(Intent.Recreated)
         splash.setKeepOnScreenCondition { shellViewModel.settings.value == null }
         setVeilContent(shellViewModel) {
-            CompositionLocalProvider(LocalHidePrivate provides false) {
+            CompositionLocalProvider(
+                LocalHidePrivate provides false,
+                LocalVaultPlayback provides vaultPlayback,
+            ) {
                 KeysRoot(gateViewModel)
             }
         }

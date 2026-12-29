@@ -21,6 +21,8 @@ import coil3.video.videoFrameMicros
 import com.syes.mgalery.core.image.VIDEO_FRAME_MICROS
 import com.syes.mgalery.core.image.VIDEO_THUMBNAIL_PX
 import com.syes.mgalery.core.image.thumbnailCacheKey
+import com.syes.mgalery.core.image.vaultThumbnailRequest
+import com.syes.mgalery.core.image.vaultThumbnailUri
 import com.syes.mgalery.domain.model.MediaItem
 
 /**
@@ -71,10 +73,15 @@ private fun VideoPoster(model: ImageRequest, contentDescription: String?) {
 }
 
 /** Same request (and memory-cache key) as the grid cell, so the poster is usually instant. */
-private fun posterRequest(context: PlatformContext, media: MediaItem): ImageRequest =
-    ImageRequest.Builder(context)
+private fun posterRequest(context: PlatformContext, media: MediaItem): ImageRequest {
+    // A vault video's poster is its encrypted thumbnail, never a frame decoded from the file.
+    vaultThumbnailUri(media.uri)?.let {
+        return vaultThumbnailRequest(context, it, thumbnailCacheKey(media.id))
+    }
+    return ImageRequest.Builder(context)
         .data(media.uri)
         .memoryCacheKey(thumbnailCacheKey(media.id))
         .size(Size(VIDEO_THUMBNAIL_PX, VIDEO_THUMBNAIL_PX))
         .videoFrameMicros(VIDEO_FRAME_MICROS)
         .build()
+}

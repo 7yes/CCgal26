@@ -118,6 +118,7 @@
     <string name="details_location">Location</string>
     <string name="details_open_in_maps">Open in Maps</string>
     <string name="details_no_maps_app">No app can show this location.</string>
+    <string name="details_stored_encrypted">Stored encrypted in Veil</string>
     <string name="details_tags">Tags</string>
     <string name="details_no_tags">No tags</string>
 
@@ -135,6 +136,7 @@
         <item quantity="other">%d items deleted forever</item>
     </plurals>
     <string name="trash_cancelled">Cancelled</string>
+    <string name="private_item_not_available_yet">Not available for private items yet</string>
     <plurals name="vault_finish_securing_message">
         <item quantity="one">%d private item is still readable by other apps</item>
         <item quantity="other">%d private items are still readable by other apps</item>

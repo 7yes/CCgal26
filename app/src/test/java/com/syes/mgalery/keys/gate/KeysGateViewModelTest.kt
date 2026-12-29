@@ -3,13 +3,16 @@ package com.syes.mgalery.keys.gate
 import app.cash.turbine.test
 import com.syes.mgalery.core.privacy.DeviceSecurity
 import com.syes.mgalery.core.privacy.UnlockResult
+import com.syes.mgalery.core.vault.KeysSession
 import com.syes.mgalery.keys.gate.KeysGateContract.Effect
 import com.syes.mgalery.keys.gate.KeysGateContract.Gate
 import com.syes.mgalery.keys.gate.KeysGateContract.Intent
 import com.syes.mgalery.testing.MainDispatcherRule
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -20,7 +23,48 @@ class KeysGateViewModelTest {
 
     private var secure = true
 
-    private fun viewModel() = KeysGateViewModel(DeviceSecurity { secure })
+    private val session = KeysSession()
+
+    private fun viewModel() = KeysGateViewModel(DeviceSecurity { secure }, session)
+
+    @Test
+    fun `the keys session is open exactly while the gate is unlocked`() = runTest {
+        val viewModel = viewModel()
+        assertFalse(session.isOpen)
+        viewModel.onIntent(Intent.Started)
+        assertFalse(session.isOpen)
+        viewModel.onIntent(Intent.UnlockFinished(UnlockResult.Success))
+        assertTrue(session.isOpen)
+        viewModel.onIntent(Intent.Stopped)
+        assertFalse(session.isOpen)
+    }
+
+    @Test
+    fun `a success after the stop does not open the session`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Started)
+        viewModel.onIntent(Intent.Stopped)
+        viewModel.onIntent(Intent.UnlockFinished(UnlockResult.Success))
+        assertFalse(session.isOpen)
+    }
+
+    @Test
+    fun `a stop while the prompt is up still closes the session`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Started)
+        viewModel.onIntent(Intent.UnlockFinished(UnlockResult.Success))
+        viewModel.onIntent(Intent.UnlockClicked)
+        viewModel.onIntent(Intent.Stopped)
+        assertFalse(session.isOpen)
+    }
+
+    @Test
+    fun `no screen lock keeps the session closed`() = runTest {
+        secure = false
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.Started)
+        assertFalse(session.isOpen)
+    }
 
     @Test
     fun `every start asks for the prompt, and a stop relocks`() = runTest {

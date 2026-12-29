@@ -4,8 +4,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.syes.mgalery.core.mvi.MviViewModel
+import com.syes.mgalery.core.privacy.isVaultId
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashActions
+import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
@@ -110,6 +112,11 @@ class GridViewModel @AssistedInject constructor(
                 // Read and cleared before suspending, so a double tap shares once.
                 val ids = currentState.selection
                 if (ids.isEmpty()) return
+                // Vault items are shared through plan Task 19; until then nothing reaches MediaStore.
+                if (ids.any(::isVaultId)) {
+                    emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
+                    return
+                }
                 // Past the cap the Route refuses to share and says so: the selection stays, to be
                 // trimmed. (There are never more URIs than IDs.)
                 if (ids.size <= MAX_SHARE_COUNT) clearSelection()
@@ -141,9 +148,15 @@ class GridViewModel @AssistedInject constructor(
                 viewModelScope.launch { toggleFavorite(filterVisible(ids)) }
             }
 
-            Intent.DeleteSelected -> launchConsent(clearSelectionOnApproval = true) {
-                val ids = filterVisible(currentState.selection)
-                if (ids.isEmpty()) null else trashActions.moveToTrash(ids)
+            // Vault items are deleted through plan Task 18 (their own confirmation, no bin); until
+            // then a selection holding one is refused whole, never sent to the MediaStore trash.
+            Intent.DeleteSelected -> if (currentState.selection.any(::isVaultId)) {
+                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
+            } else {
+                launchConsent(clearSelectionOnApproval = true) {
+                    val ids = filterVisible(currentState.selection)
+                    if (ids.isEmpty()) null else trashActions.moveToTrash(ids)
+                }
             }
 
             is Intent.ConsentResult -> {

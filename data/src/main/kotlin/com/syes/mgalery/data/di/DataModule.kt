@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
-import androidx.room.Room
 import com.syes.mgalery.data.access.AndroidMediaAccessRepository
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TagDao
@@ -44,9 +43,11 @@ import com.syes.mgalery.data.vault.NoOpMoveOutProbe
 import com.syes.mgalery.data.vault.NoOpMoveProbe
 import com.syes.mgalery.data.vault.OriginalDetails
 import com.syes.mgalery.data.vault.OriginalReader
+import com.syes.mgalery.data.vault.RoomVaultContentReader
 import com.syes.mgalery.data.vault.RoomVaultRepository
 import com.syes.mgalery.data.vault.RoomVaultSweeper
 import com.syes.mgalery.data.vault.ThumbnailMaker
+import com.syes.mgalery.data.vault.VaultContentReader
 import com.syes.mgalery.data.vault.VaultKeyProvider
 import com.syes.mgalery.data.vault.VaultMoveScheduler
 import com.syes.mgalery.data.vault.VaultSweeper
@@ -83,9 +84,7 @@ object StorageModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): VeilDatabase =
-        Room.databaseBuilder(context, VeilDatabase::class.java, "veil.db")
-            .addCallback(VeilDatabase.SeedCallback)
-            .build()
+        VeilDatabase.builder(context, "veil.db").build()
 
     @Provides
     fun provideMediaDao(database: VeilDatabase): MediaDao = database.mediaDao()
@@ -164,6 +163,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindVaultMoveScheduler(impl: WorkManagerVaultMoveScheduler): VaultMoveScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindVaultContentReader(impl: RoomVaultContentReader): VaultContentReader
 
     @Binds
     abstract fun bindVaultSweeper(impl: RoomVaultSweeper): VaultSweeper

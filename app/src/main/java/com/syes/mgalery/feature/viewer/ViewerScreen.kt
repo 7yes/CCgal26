@@ -73,6 +73,7 @@ import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.paging.peekOrNull
 import com.syes.mgalery.core.privacy.LocalHidePrivate
+import com.syes.mgalery.core.privacy.isPrivate
 import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
@@ -177,12 +178,13 @@ fun ViewerScreen(
             }
             // One player for the whole pager, only for the settled page and only if it is a video.
             val settledItem = photos.peekOrNull(pagerState.settledPage)
-            val settledLocked = settledItem?.hasPrivateTags == true && hidePrivate
+            val settledLocked = settledItem?.isPrivate == true && hidePrivate
             val settledVideo = settledItem?.takeIf { it.type == MediaType.Video && !settledLocked }
             val videoHost = rememberVideoPlayerHost(
                 session = videoSession,
                 settledVideoId = settledVideo?.id,
                 settledVideoUri = settledVideo?.uri,
+                settledVideoMimeType = settledVideo?.mimeType,
                 locked = settledLocked,
                 covered = covered,
             )
@@ -192,7 +194,7 @@ fun ViewerScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 // Never draw a private photo while Veil is locked (pages loaded before the lock).
-                val media = photos[page]?.takeUnless { it.hasPrivateTags && hidePrivate }
+                val media = photos[page]?.takeUnless { it.isPrivate && hidePrivate }
                 if (media != null && media.type == MediaType.Video) {
                     val isSettled = page == pagerState.settledPage
                     VideoPage(
@@ -234,7 +236,7 @@ fun ViewerScreen(
                 }
             }
             currentMedia = photos.peekOrNull(pagerState.currentPage)
-                ?.takeUnless { it.hasPrivateTags && hidePrivate }
+                ?.takeUnless { it.isPrivate && hidePrivate }
             // Controls only for the settled video, and not while swiping away from it.
             if (settledVideo != null && pagerState.currentPage == pagerState.settledPage) {
                 seekRowShowing = state.chromeVisible && !videoHost.hasError

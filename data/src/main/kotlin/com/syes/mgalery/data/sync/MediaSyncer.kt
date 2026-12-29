@@ -4,6 +4,7 @@ import android.util.Log
 import com.syes.mgalery.data.db.MediaDao
 import com.syes.mgalery.data.db.TrashDao
 import com.syes.mgalery.data.db.VAULT_VOLUME
+import com.syes.mgalery.data.db.checkpointUntilTruncated
 import com.syes.mgalery.domain.model.MediaAccess
 import com.syes.mgalery.domain.repository.MediaAccessRepository
 import javax.inject.Inject
@@ -70,6 +71,10 @@ class MediaSyncer @Inject constructor(
 ) {
     private val mutex = Mutex()
 
+    /** Rows were dropped and the log has not been truncated since. */
+    @Volatile
+    private var scrubPending = false
+
     suspend fun sync() = withContext(Dispatchers.IO) {
         mutex.withLock {
             val access = accessRepository.access()
@@ -131,6 +136,7 @@ class MediaSyncer @Inject constructor(
             }
             stateStore.write(SyncState(access, unmounted + cursors))
         }
+        scrubIfPending()
     }
 
     /**
@@ -139,7 +145,7 @@ class MediaSyncer @Inject constructor(
      * false when MediaStore can't be read (no access). Throws if a MediaStore query fails.
      */
     suspend fun refresh(ids: Collection<Long>): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        val refreshed = mutex.withLock {
             val access = accessRepository.access()
             if (access == MediaAccess.NONE) return@withLock false
             val mounted = mountedVolumes()
@@ -176,6 +182,8 @@ class MediaSyncer @Inject constructor(
             trashDao.pruneStale()
             true
         }
+        scrubIfPending()
+        refreshed
     }
 
     /**
@@ -309,6 +317,18 @@ class MediaSyncer @Inject constructor(
      */
     private suspend fun drop(ids: List<Long>, verify: Boolean) {
         if (verify) dao.dropKeepingTags(ids) else dao.dropKeepingPrivateTags(ids)
+        scrubPending = true
+    }
+
+    /**
+     * A dropped row (the real name and folder of an original deleted elsewhere) leaves its page
+     * images in the write-ahead log and the old page in the main file until a truncating
+     * checkpoint. Runs after the mutex is released; a busy log (a reader) keeps the flag, so the
+     * next sync or refresh tries again, as does the vault sweeper.
+     */
+    private suspend fun scrubIfPending() {
+        if (!scrubPending) return
+        scrubPending = !checkpointUntilTruncated(dao::walCheckpoint)
     }
 
     /** A cursor for the current version, verified: fingerprints needn't be compared. */

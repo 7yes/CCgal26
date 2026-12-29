@@ -4,8 +4,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 /** The move-in journal (`vault_job`) and the committed items' details (`vault_item`). */
@@ -306,6 +308,18 @@ abstract class VaultDao {
         }
         clearOriginal(item.mediaId)
     }
+
+    @RawQuery
+    abstract suspend fun walCheckpoint(query: SupportSQLiteQuery): Int
+
+    /**
+     * Folds the write-ahead log into the database and truncates it (see [checkpointUntilTruncated]).
+     * Deleting an original's index row (real name and folder) leaves its old page images in the
+     * `-wal` file, and the main file keeps the old page, until a truncating checkpoint. Returns false
+     * when a reader kept the log busy through every retry: the caller runs it again later (the vault
+     * sweeper does, at every pass and at process start). Never inside a transaction.
+     */
+    open suspend fun scrubWal(): Boolean = checkpointUntilTruncated(::walCheckpoint)
 
     /**
      * The move-out of an ENCRYPTED item whose original was NEVER deleted (the user refused the

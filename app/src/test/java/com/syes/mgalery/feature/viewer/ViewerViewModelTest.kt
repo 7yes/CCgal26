@@ -173,6 +173,45 @@ class ViewerViewModelTest {
     }
 
     @Test
+    fun `share of a vault item is refused with a message`() = runTest {
+        val vault = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vault)
+        val viewModel = viewModel(-1)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareClicked(vault))
+            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `delete of a vault item never reaches the trash`() = runTest {
+        val vault = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vault)
+        val viewModel = viewModel(-1)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.DeleteClicked(vault))
+            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `favorite details and tags work on a vault item`() = runTest {
+        val vault = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vault)
+        val viewModel = viewModel(-1)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ToggleFavorite(vault))
+            assertTrue(media.items.value.single().isFavorite)
+            viewModel.onIntent(Intent.DetailsClicked(vault))
+            assertEquals(Effect.OpenDetails(-1), awaitItem())
+            viewModel.onIntent(Intent.TagsClicked(vault))
+            assertEquals(Effect.OpenTags(-1), awaitItem())
+        }
+    }
+
+    @Test
     fun `tags opens the picker for the current picture`() = runTest {
         val viewModel = viewModel(2)
         viewModel.effects.test {

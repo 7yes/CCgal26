@@ -3,6 +3,7 @@ package com.syes.mgalery.keys.gate
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.privacy.DeviceSecurity
 import com.syes.mgalery.core.privacy.UnlockResult
+import com.syes.mgalery.core.vault.KeysSession
 import com.syes.mgalery.keys.gate.KeysGateContract.Effect
 import com.syes.mgalery.keys.gate.KeysGateContract.Gate
 import com.syes.mgalery.keys.gate.KeysGateContract.Intent
@@ -16,8 +17,10 @@ import kotlin.random.Random
  * touches Veil's lock. Activity-scoped, so a rotation keeps it open.
  */
 @HiltViewModel
-class KeysGateViewModel @Inject constructor(private val deviceSecurity: DeviceSecurity) :
-    MviViewModel<State, Intent, Effect>(State()) {
+class KeysGateViewModel @Inject constructor(
+    private val deviceSecurity: DeviceSecurity,
+    private val keysSession: KeysSession,
+) : MviViewModel<State, Intent, Effect>(State()) {
 
     /**
      * A prompt is up. If the system's credential screen ever stops and restarts Keys, that must
@@ -46,6 +49,8 @@ class KeysGateViewModel @Inject constructor(private val deviceSecurity: DeviceSe
 
             Intent.Stopped -> {
                 inForeground = false
+                // The vault closes on every stop, prompt or not (it is only ever open while UNLOCKED).
+                keysSession.close()
                 if (!prompting) reduce { copy(gate = Gate.LOCKED, error = null) }
             }
 
@@ -65,10 +70,18 @@ class KeysGateViewModel @Inject constructor(private val deviceSecurity: DeviceSe
     private fun unlock() {
         val session = generateSequence { Random.nextLong() }.first { it != currentState.session }
         reduce { copy(gate = Gate.UNLOCKED, error = null, session = session) }
+        keysSession.open()
+    }
+
+    // Activity finished (not a rotation): never leave the vault open behind a dead gate.
+    override fun onCleared() {
+        keysSession.close()
+        super.onCleared()
     }
 
     private fun requestUnlock() {
         // Spec §3.4, §7: no secure lock screen, no private features.
+        keysSession.close()
         if (!deviceSecurity.canUnlock()) {
             reduce { copy(gate = Gate.NO_SCREEN_LOCK) }
             return

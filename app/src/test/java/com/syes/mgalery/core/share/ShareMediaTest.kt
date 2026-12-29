@@ -42,6 +42,28 @@ class ShareMediaTest {
     }
 
     @Test
+    fun `a vault uri never reaches an intent`() {
+        val vault = ShareItem("veil-vault://items/-3", "image/jpeg")
+
+        val one = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            shareMediaIntent(listOf(vault))
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            shareMediaIntent(listOf(first, vault))
+        }
+        // The message names no item.
+        assertTrue(one.message!!.none { it.isDigit() })
+    }
+
+    @Test
+    fun `the Sharesheet helper reports a vault uri as failed and starts nothing`() {
+        val vault = ShareItem("veil-vault://items/-3", "image/jpeg")
+
+        assertEquals(ShareResult.FAILED, context.shareMedia(listOf(vault)))
+        assertNull(shadowOf(context).nextStartedActivity)
+    }
+
+    @Test
     fun `one video is sent as its own type`() {
         assertEquals("video/mp4", shareMediaIntent(listOf(video)).target().type)
     }

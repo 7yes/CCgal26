@@ -49,6 +49,7 @@ class RoomMediaRepositoryTypeTest {
             syncer,
             source,
             MediaDetailsReader(ApplicationProvider.getApplicationContext()),
+            FakeVaultContentReader(),
         )
     }
 

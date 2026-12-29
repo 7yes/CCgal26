@@ -1,7 +1,9 @@
 package com.syes.mgalery.data.db
 
+import android.content.Context
 import androidx.room.AutoMigration
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -64,7 +66,29 @@ abstract class VeilDatabase : RoomDatabase() {
         }
     }
 
-    private companion object {
+    /**
+     * Overwrites the bytes of every deleted row with zeros. Without it SQLite leaves a deleted row's
+     * content (the real name and folder of an original, restore uris, error texts) in the file's free
+     * space. The setting is per connection, so it is applied whenever a connection opens.
+     */
+    object SecureDeleteCallback : RoomDatabase.Callback() {
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            // A query, not execSQL: the pragma answers with a row.
+            db.query("PRAGMA secure_delete = ON").close()
+        }
+    }
+
+    companion object {
+        /**
+         * THE builder: production (`StorageModule`), the plaintext audits and `RealStackRig` all build
+         * the database here, so what the audits prove is what ships. Callers add what is theirs
+         * (queries on the main thread in tests) and call `build()`.
+         */
+        fun builder(context: Context, name: String): Builder<VeilDatabase> =
+            Room.databaseBuilder(context, VeilDatabase::class.java, name)
+                .addCallback(SeedCallback)
+                .addCallback(SecureDeleteCallback)
+
         // Tag.PRIVATE_ID and TagNamePolicy.BUILT_IN_PRIVATE_NAME (TagDaoTest checks they match).
         const val SEED_PRIVATE_TAG_SQL =
             "INSERT OR IGNORE INTO tags (id, name, isPrivate, isBuiltIn) " +

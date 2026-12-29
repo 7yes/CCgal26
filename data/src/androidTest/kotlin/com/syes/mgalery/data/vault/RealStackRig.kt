@@ -56,12 +56,17 @@ private val MEDIA_PERMISSIONS = listOf(
  * MediaStore row whose display name starts with [prefix] and every new vault file is removed by
  * [cleanUp], whatever the test did.
  */
-class RealStackRig(val context: Context) {
+class RealStackRig(val context: Context, private val databaseName: String? = null) {
     val runId: String = java.lang.Long.toString(System.nanoTime(), 36)
     val prefix = "veil_it_${runId}_"
     val resolver = context.contentResolver
 
-    val db: VeilDatabase = Room.inMemoryDatabaseBuilder(context, VeilDatabase::class.java).build()
+    /** In memory, or a real file database (WAL, `-shm`) named [databaseName], deleted by [cleanUp]. */
+    val db: VeilDatabase = if (databaseName == null) {
+        Room.inMemoryDatabaseBuilder(context, VeilDatabase::class.java).build()
+    } else {
+        VeilDatabase.builder(context, databaseName).build()
+    }
     val keys = AndroidKeystoreVaultKeyProvider(context)
     val cipher = VaultCipher(keys)
     val storage = VaultStorage(context)
@@ -239,6 +244,7 @@ class RealStackRig(val context: Context) {
     /** Deletes every row and vault file this test created; safe to call after any failure. */
     fun cleanUp() {
         runCatching { db.close() }
+        databaseName?.let { runCatching { context.deleteDatabase(it) } }
         for (row in rows()) runCatching { resolver.delete(contentUri(row.id), null, null) }
         vaultFilesCreated().forEach { it.delete() }
     }

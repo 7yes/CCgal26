@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +33,19 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.syes.mgalery.core.image.isVaultUri
+import com.syes.mgalery.core.media.LocalVaultPlayback
+import com.syes.mgalery.core.media.VaultPlayback
+import com.syes.mgalery.core.media.vaultMediaSourceFactory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 private const val PROGRESS_INTERVAL_MS = 250L
 private const val TAG = "VideoPlayer"
+
+/** Stands in for the vault gate when none is provided (plain videos only care that it is not closed). */
+private val GateAlwaysOpen: StateFlow<Boolean> = MutableStateFlow(true)
 
 /**
  * What survives rotation for the viewer's one player: where the last video stopped and whether the
@@ -83,7 +93,10 @@ internal class VideoSession(
  * composable decides when a player may exist, this class only builds and tears it down.
  */
 @Stable
-class VideoPlayerHost internal constructor(private val session: VideoSession) {
+class VideoPlayerHost internal constructor(
+    private val session: VideoSession,
+    private val vault: VaultPlayback? = null,
+) {
     /** The live player, null whenever no video page is settled (or the app is stopped/locked). */
     var player: Player? by mutableStateOf(null)
         private set
@@ -104,6 +117,7 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
     private var exo: ExoPlayer? = null
     private var currentId: Long = VideoSession.NO_MEDIA
     private var currentUri: String? = null
+    private var currentMimeType: String? = null
     private var appContext: Context? = null
 
     /**
@@ -200,11 +214,31 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         release()
         session.mediaId = id
         session.wasPlaying = true
-        acquire(context, id, uri, covered = covered)
+        acquire(context, id, uri, covered = covered, mimeType = currentMimeType)
+    }
+
+    /** Releases a vault player the moment the vault gate closes (a no-op for plain videos). */
+    internal suspend fun watchVaultGate() {
+        val gate = vault?.isOpen ?: return
+        gate.collect { open ->
+            if (shouldReleaseForVaultGate(
+                    open,
+                    playsVault = currentUri?.let(::isVaultUri) == true,
+                )
+            ) {
+                release()
+            }
+        }
     }
 
     @OptIn(markerClass = [UnstableApi::class])
-    internal fun acquire(context: Context, mediaId: Long, uri: String, covered: Boolean) {
+    internal fun acquire(
+        context: Context,
+        mediaId: Long,
+        uri: String,
+        covered: Boolean,
+        mimeType: String? = null,
+    ) {
         if (exo != null && currentId == mediaId) return
         release()
         pausedWhilePlaying = null
@@ -213,6 +247,7 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         val autoPlay = shouldAutoPlay(sameMedia, session.wasPlaying, covered)
         currentId = mediaId
         currentUri = uri
+        currentMimeType = mimeType
         appContext = context.applicationContext
         state = VideoPlaybackState(
             isMuted = session.isMuted,
@@ -227,14 +262,20 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
         // have a broken hardware decoder next to a working software one).
         val renderers = DefaultRenderersFactory(context.applicationContext)
             .setEnableDecoderFallback(true)
-        val created = ExoPlayer.Builder(context.applicationContext, renderers)
+        val builder = ExoPlayer.Builder(context.applicationContext, renderers)
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
-            .build()
+        // Vault videos stream through the decrypting data source (no temp file, no proxy).
+        if (vault != null && isVaultUri(uri)) {
+            builder.setMediaSourceFactory(
+                vaultMediaSourceFactory(context.applicationContext, vault.reader),
+            )
+        }
+        val created = builder.build()
         created.addListener(listener)
         created.repeatMode = Player.REPEAT_MODE_OFF
         created.volume = if (session.isMuted) 0f else 1f
-        created.setMediaItem(MediaItem.fromUri(uri.toUri()), resumePositionMs(resume, 0))
+        created.setMediaItem(videoMediaItem(uri, mimeType), resumePositionMs(resume, 0))
         created.prepare()
         created.playWhenReady = autoPlay
         session.wasPlaying = autoPlay
@@ -292,6 +333,14 @@ class VideoPlayerHost internal constructor(private val session: VideoSession) {
     }
 }
 
+/** The item the player loads for [uri]. */
+internal fun videoMediaItem(uri: String, mimeType: String?): MediaItem = if (isVaultUri(uri)) {
+    // The vault uri has no extension: the mime type tells Media3 what it is.
+    MediaItem.Builder().setUri(uri.toUri()).setMimeType(mimeType).build()
+} else {
+    MediaItem.fromUri(uri.toUri())
+}
+
 /** The viewer's saved [VideoSession]; call it above any list-dependent block so it survives it. */
 @Composable
 internal fun rememberVideoSession(): VideoSession =
@@ -306,6 +355,8 @@ internal fun rememberVideoSession(): VideoSession =
  * @param settledVideoUri content:// uri of that video.
  * @param locked true while the Veil lock is engaged (e.g. `hidePrivate` for a private item); the
  * player is released and nothing plays until it clears.
+ * @param settledVideoMimeType MIME type of that video; vault uris carry no extension, so it is
+ * what tells Media3 which extractor to use.
  * @param covered true while a sheet (Details, Tags) is open over the viewer: the player pauses and
  * does not start until the user plays it.
  */
@@ -314,17 +365,21 @@ internal fun rememberVideoPlayerHost(
     session: VideoSession,
     settledVideoId: Long?,
     settledVideoUri: String?,
+    settledVideoMimeType: String? = null,
     locked: Boolean = false,
     covered: Boolean = false,
 ): VideoPlayerHost {
     val context = LocalContext.current
-    val host = remember(session) { VideoPlayerHost(session) }
+    val vault = LocalVaultPlayback.current
+    val host = remember(session, vault) { VideoPlayerHost(session, vault) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
+    val gateOpen by (vault?.isOpen ?: GateAlwaysOpen).collectAsState()
     val hold = shouldHoldPlayer(
         settledOnVideo = settledVideoId != null && settledVideoUri != null,
         started = lifecycleState.isAtLeast(Lifecycle.State.STARTED),
         locked = locked,
+        vaultClosed = !gateOpen && settledVideoUri != null && isVaultUri(settledVideoUri),
     )
 
     // Release synchronously on stop (state captured first), without waiting for a recomposition.
@@ -357,11 +412,19 @@ internal fun rememberVideoPlayerHost(
         if (shouldAcquirePlayer(hold, startedNow) && settledVideoId != null &&
             settledVideoUri != null
         ) {
-            host.acquire(context, settledVideoId, settledVideoUri, currentCovered)
+            host.acquire(
+                context,
+                settledVideoId,
+                settledVideoUri,
+                currentCovered,
+                settledVideoMimeType,
+            )
         }
         onDispose { host.release() }
     }
     LaunchedEffect(host, covered) { if (covered) host.pause() }
     LaunchedEffect(host) { host.trackProgress() }
+    // A lock that does not recompose the viewer must still stop a vault stream at once.
+    LaunchedEffect(host) { host.watchVaultGate() }
     return host
 }

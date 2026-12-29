@@ -250,8 +250,18 @@ undeletable. Private tags can only be assigned while unlocked (existing rule).
     video): MediaStore no longer lists the originals (checked by name/ID); `run-as` shows only
     random file names; marker scan finds no plaintext; hardware-decoder playback and seek of a
     vaulted video; lock → player released and memory cache cleared; interrupted move resumes
-    after killing the app; a large (≥ 500 MB) video moves and plays; low-storage failure is
-    graceful; move-out restores folder, date, tags and favorite.
+    after killing the app; a large (≥ 500 MB) video moves and plays; **vault video through
+    `VaultDataSource` (Task 15): hardware-decoder playback starts, scrubbing and seeking work
+    (also on a not-faststart MP4 whose `moov` is at the end, and an MKV/WebM), a 500 MB video
+    starts without a long delay, Veil lock and the Keys gate closing stop and release the player,
+    the Retry button works after unlock, and `run-as` finds no plaintext/temp file after playing;** low-storage failure is
+    graceful; move-out restores folder, date, tags and favorite. **Added by the Phase D review:**
+    (a) peak memory and time of the viewer for large vault photos (Telephoto probably cannot subsample
+    a `veil-vault://` source and may decrypt twice, once to probe and once to decode; if so a follow-up
+    is decode-to-size inside the fetcher); (b) on the real phone, `PRAGMA secure_delete` reads 1 on the
+    production database (the emulator's platform SQLite already defaults to ON) and a scan of the `.db`
+    and `-wal` after a move-in finds no real name or folder; (c) MediaProvider's own thumbnail cache of
+    the original (made by `loadThumbnail`, outside the sandbox) is gone after the original is deleted.
 26. **Carried-over trash-log items.** An item Veil trashed, restored and re-trashed by another
     app staying in `trash_log`, and `trash_log` rows on an SD card unmounted during a MediaStore
     rebuild escaping `forgetLogsOfChangedVolumes` (the fingerprint work closes them).
@@ -447,6 +457,26 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   invariant model gained RESTORING private tags (I1/I4 strict: a restore that drops one fails),
   bin trashing, same-size edits, location denial and cancellation probes; 150 seeds still pass.
 
+## Amendments (Phase D, Task 15, 2026-12-29)
+- `core/media/VaultDataSource` (`BaseDataSource`, non-network): `open` parses `veil-vault://items/<id>`
+  (anything else is an IOException), bridges `VaultContentReader.openItem` with `runBlocking` on the
+  loader thread, clamps position and length to the plain size (position past the end = 0 bytes, never
+  negative) and returns the exact length (no `Content-Length` assumption). `read` goes straight into the
+  caller's array, a channel failure closes the channel and surfaces as `DataSourceException` caused by
+  `VaultCorruptException`; a closed gate / missing item / corrupt header keep their cause class
+  (`VaultLockedException`, ...) with constant messages. `close` is idempotent and safe after a failed open.
+- Hook: `vaultMediaSourceFactory` = `DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx,
+  VaultDataSource.Factory(reader)))` (DefaultDataSource sends every scheme it does not know to its base
+  factory; proven by `VaultDataSourceFlowTest`). Used by `VideoPlayerHost.acquire` only for vault uris;
+  reached through `LocalVaultPlayback` (provided by MainActivity and KeysActivity from the injected
+  `VaultPlayback(reader, VaultAccess.isOpenFlow)`). Vault items get `MediaItem.Builder().setMimeType(...)`.
+- Lock: `Viewer` `locked` already covers vault items (`isPrivate`); additionally the host collects the
+  gate (`watchVaultGate`) and releases a vault player on open to closed, and `shouldHoldPlayer(vaultClosed)`
+  keeps it from being rebuilt until the gate reopens (then the position resumes).
+- **Unit-test limits:** Robolectric's frozen clock never lets Media3's load-retry backoff elapse, so the
+  error state of a failed open (it appears after ~3 s of retries on a device) is not asserted; real
+  decoding, MP4 `moov`-at-end through the real extractor and ExoPlayer seeking are device-only (Task 25).
+
 ## Amendments (Phase C review, round 2, 2026-12-29)
 - **Request race closed:** `VaultOriginals.request()` holds the `VaultLifecycleLock` for its whole build
   (refresh, integrity reads, in-flight registration); only then can `enqueueMoveOut` run, and it finds
@@ -477,3 +507,88 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   from the worker or a reconcile; `VaultMoveOutOutcome.deferred` must be consumed by the reconcile (the
   deferred item has no private tag and is still ENCRYPTED/SECURED, so the at-start reconcile finds it
   and asks again once the dialog is over).
+
+## Amendments (Phase D, Task 16, 2026-12-29)
+- **Details:** `RoomMediaRepository.details(id)` branches on `isVault` / negative id to
+  `VaultContentReader.details`; `VaultAccessException` (locked, missing, corrupt) and `VaultKeyException`
+  read as null = the sheet's existing "not available" (nothing logged). The sheet shows the real name,
+  folder, size, resolution, date and camera or video rows with the existing formatters, "Open in Maps"
+  when a location exists, plus ONE line "Stored encrypted in Veil" (`State.storedEncrypted`, true for
+  negative ids). The sha256 never leaves `:data`. The `DetailsViewModel` hidden guard is unchanged.
+- **Grid / viewer:** the lock badge now uses `MediaItem.isPrivate` (private tag OR vault). The viewer top
+  bar keeps the placeholder name (no per-page decrypt). **Share and Delete of a vault item are refused**
+  with the snackbar "Not available for private items yet" (`TrashMessage.NotAvailableForPrivate`, shown
+  by the existing grid/viewer snackbar host): `GridViewModel` (a selection containing any negative id is
+  refused whole and kept, so the user can trim it), `ViewerViewModel` (`media.isVault`). Nothing reaches
+  MediaStore. Plan Tasks 18 (delete) and 19 (share) replace these guards. Favorite, tags, selection
+  and Details work on vault rows (tests).
+- **AUDIT FINDING, fixed:** deleting an original's index row left its real name and folder in the Room
+  `-wal` file (old page images) until the database is closed; reproduced on the emulator. `VaultDao.scrubWal()`
+  (`PRAGMA wal_checkpoint(TRUNCATE)`, best effort, outside any transaction) now runs after every
+  `VaultOriginals` pass that secured items (`requestWithinLock`, `secureVanishedOriginals`, `complete`).
+  Residue that remains by design (the original's row lives in `media` until the original is deleted) is
+  bounded by that moment. Any other deletion of a plaintext row (a normal sync drop) leaves the same kind
+  of residue until the next truncating checkpoint; not a vault item's concern.
+- **Plaintext that exists by design (D1):** `media` TEXT columns `volumeName` (`vault`), `uri`
+  (`veil-vault://items/<id>`), `name` (placeholder), `mimeType`, `bucketName`, `fingerprint`
+  (`size:WxH`), `relativePath` (NULL for vault rows); numeric `sortKey`, `dateTaken`, `dateAdded`, `size`,
+  `width`, `height`, `durationMs`, `bucketId`, tags and favorite. `vault_item` TEXT/BLOB columns: `state`,
+  `fileName` / `thumbName` (random 128-bit hex), `metaBlob` (encrypted), `lastError` (reason codes),
+  `originalUri`, `originalVolume`, `originalFingerprint` (only while ENCRYPTED, NULL once SECURED),
+  `restoreUri` (only while RESTORING). `vault_job`: `state`, `fileName`, `thumbName`, `tmpNames`,
+  `lastError`. `VaultPlaintextAuditTest` pins these sets: a new TEXT or BLOB column fails it until reviewed.
+  Outside the sandbox: MediaStore's own thumbnail cache for the original (made by `loadThumbnail`) belongs
+  to MediaProvider and goes with the original; it is not visible to the app and was not inspected.
+- **Results:** JVM audit (`:data`, Robolectric, file-backed Room DB with WAL): a photo and a video with a
+  64-byte marker at the start, across a 4 KB segment boundary, in the middle and at the end, unique name,
+  folder, EXIF make/model, codec and the plaintext hash (raw and hex, also UTF-16LE): none found in any
+  file under the temp / app / external trees (vault files, tmp, caches, `.db`, `-wal`, `-shm`), open and
+  closed database; while ENCRYPTED the database is excluded (the original's index row is plaintext by
+  design). The vault file is larger than the plaintext and shares no 16-byte window with it. Device audit
+  (`VaultPlaintextAuditRealTest`, emulator): insert, index, private tag, `moveIn`, original deleted through
+  the resolver, `VaultOriginals.complete`, thumbnail + full read + seeks + details through a reader with an
+  open gate; every file under `dataDir` (databases, shared_prefs, cache, code_cache, files, no_backup) and
+  the external cache/files dirs scanned with the database open and closed: nothing found; MediaStore has no
+  row with the original name. Without `scrubWal` the same test fails on the device (name, folder and run
+  prefix in `veil_audit_it.db-wal`). Counts: `:domain` 91, `:data` 597, `:app` 398; instrumented 26 (run
+  by the Gradle tool, results XML 26/0 failures; the single audit class printed 1 PASSED).
+
+## Amendments (Phase D review, 2026-12-29)
+- **One database builder:** `VeilDatabase.builder(context, name)` (Seed + `SecureDeleteCallback`) is used by
+  `StorageModule`, `VaultPlaintextAuditTest` and `RealStackRig`'s file-database mode. `onOpen` runs
+  `PRAGMA secure_delete = ON` (a query: the pragma answers a row). The setting is per connection and
+  applies to the writing (primary) connection. Both the Robolectric SQLite and the emulator's platform
+  SQLite already default to ON, so the callback is belt and braces; the audits are luck-proof (600 filler
+  rows share the audited rows' pages, the secret is first checkpointed into the main file, then deleted,
+  then the main `.db` is scanned) and were proven red with the pragma forced OFF (3 audit failures plus
+  the builder test).
+- **`scrubWal()` is bounded and retried:** `checkpointUntilTruncated` reads the busy flag of
+  `PRAGMA wal_checkpoint(TRUNCATE)`, retries 3 times 100 ms apart on IO, and answers false when a reader
+  kept the log (never throws). A busy log is retried later: `RoomVaultSweeper.sweepQuietly` (process start
+  and every worker pass) and `MediaSyncer` (a `scrubPending` flag set by every drop, run after the mutex
+  is released at the end of `sync()` and `refresh()`, kept while busy). `MediaDao.walCheckpoint` is the
+  raw query. Tested with a real second connection holding a read snapshot (busy: false, log kept; after
+  it closes the retry truncates the log).
+- **Channel leak:** `VaultContentSource.openItem` runs the open in its own job and delivers through a
+  cancellable continuation whose `resume(..., onCancellation)` closes an undelivered channel, so a caller
+  cancelled at any moment gets nothing and the channel is closed exactly once. `thumbnail` returns a
+  `ByteArray` (nothing to leak). Cancelling the caller no longer interrupts the header read itself.
+- **Share defence in depth:** `shareMediaIntent` throws `IllegalArgumentException` (no item named) for any
+  `veil-vault://` uri; `Context.shareMedia` reports it as FAILED and starts nothing. Task 19 replaces it
+  with token-granted provider uris.
+- **`VaultDataSource.read`:** a channel returning -1 while bytes remain (a truncated file) is a
+  `DataSourceException` caused by `VaultCorruptException`, the channel closed; `InterruptedIOException`
+  and `ClosedByInterruptException` propagate as an interruption and `ClosedChannelException` (closed by
+  another thread) is a plain I/O failure, none of them corrupt.
+- **Audit coverage (JVM, production builder, 600 fillers):** photo + video SECURED, the sync dropping an
+  ENCRYPTED original by itself, a failed move-in, `cancelEncrypted`, and a full restore: no content marker,
+  hash, real name, folder or EXIF string in any file of the app dir with the database open and closed.
+  Where the original's index row legitimately exists (failed move-in, cancel) or returns (restore, as a
+  public file) only content is required to be absent.
+- **Tests de-flaked:** `VideoPlayerHostVaultTest` has no sleeps. Negative checks use a positive control
+  (a vault video's loader reaches the reader, and the reader was asked for the vault id only) and the
+  closed-gate case waits for the refused attempt. `WAIT_MS` is a failure bound only.
+- **Production clear lambda:** `VaultAccessWatcherProductionTest` drives the Hilt constructor with a real
+  `VaultAccess` and the `SingletonImageLoader` path. `VeilApp.newImageLoader` itself (a Hilt application)
+  cannot be built in a JVM test; its components are covered by the fetcher tests and `diskCache(null)` is a
+  Task 25 device check.

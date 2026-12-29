@@ -148,15 +148,22 @@ class VaultOriginals internal constructor(
     internal suspend fun requestWithinLock(): ConsentRequest? {
         refreshCandidates()
         val toDelete = ArrayList<MediaUri>()
+        var secured = 0
         for (item in dao.itemsByState(VaultItemState.ENCRYPTED)) {
             if (toDelete.size >= MAX_PER_REQUEST) break
             val originalId = item.originalMediaId ?: continue
             when (val verdict = verdictOf(item)) {
-                Verdict.Secured -> dao.completeOriginalRemoval(originalId)
+                Verdict.Secured -> {
+                    dao.completeOriginalRemoval(originalId)
+                    secured++
+                }
+
                 is Verdict.Delete -> toDelete += MediaUri(originalId, verdict.uri)
+
                 Verdict.Wait -> Unit
             }
         }
+        if (secured > 0) dao.scrubWal()
         if (toDelete.isEmpty()) return null
         val request = try {
             requests.create(ConsentKind.VAULT_ORIGINALS, toDelete)
@@ -186,6 +193,7 @@ class VaultOriginals internal constructor(
                 secured++
             }
         }
+        if (secured > 0) dao.scrubWal()
         return secured
     }
 
@@ -205,6 +213,7 @@ class VaultOriginals internal constructor(
                         dao.completeOriginalRemoval(originalId)
                         secured++
                     }
+                    if (secured > 0) dao.scrubWal()
                     secured
                 } catch (e: CancellationException) {
                     throw e

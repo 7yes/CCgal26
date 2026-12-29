@@ -8,18 +8,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
+import com.syes.mgalery.core.media.LocalVaultPlayback
+import com.syes.mgalery.core.media.VaultPlayback
 import com.syes.mgalery.core.privacy.LocalHidePrivate
 import com.syes.mgalery.core.privacy.LocalOnLeavingApp
 import com.syes.mgalery.core.ui.setVeilContent
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.navigation.VeilNavigation
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /** Veil gallery entry point. `FragmentActivity` because BiometricPrompt requires it. */
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     private val shellViewModel: AppShellViewModel by viewModels()
+
+    @Inject
+    lateinit var vaultPlayback: VaultPlayback
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -33,6 +39,7 @@ class MainActivity : FragmentActivity() {
             CompositionLocalProvider(
                 LocalHidePrivate provides (lock == LockState.LOCKED),
                 LocalOnLeavingApp provides onLeaving,
+                LocalVaultPlayback provides vaultPlayback,
             ) {
                 VeilNavigation(
                     onboardingDone = settings.onboardingDone,

@@ -168,6 +168,60 @@ class DetailsViewModelTest {
         assertNull(viewModel.state.value.details)
     }
 
+    private fun vaultViewModel(mode: PrivacyMode = PrivacyMode.KEYS) = DetailsViewModel(
+        -3,
+        mode,
+        GetMediaDetails(media),
+        ObserveMediaTags(tags),
+        ObserveVisibleMediaTags(tags, revealed),
+        ObserveMediaHidden(tags, revealed),
+    )
+
+    @Test
+    fun `a vault item shows its real details and the stored encrypted flag`() = runTest {
+        val details = mediaDetails(location = GeoPoint(4.7, -74.0)).copy(name = "Real.jpg")
+        media.detailsById[-3] = details
+
+        val state = vaultViewModel().state.value
+
+        assertEquals(State(loading = false, details = details, storedEncrypted = true), state)
+    }
+
+    @Test
+    fun `a vault video shows its video fields`() = runTest {
+        media.detailsById[-3] = videoDetails()
+
+        val state = vaultViewModel().state.value
+
+        assertEquals(MediaType.Video, state.details!!.type)
+        assertTrue(state.storedEncrypted)
+    }
+
+    @Test
+    fun `a normal item is not flagged as stored encrypted`() = runTest {
+        media.detailsById[5] = mediaDetails()
+        assertEquals(false, viewModel().state.value.storedEncrypted)
+    }
+
+    @Test
+    fun `a vault item the vault cannot read is not available`() = runTest {
+        // Locked, missing and corrupt all reach the sheet as null details (see RoomMediaRepository).
+        val state = vaultViewModel().state.value
+
+        assertEquals(State(loading = false, details = null, storedEncrypted = true), state)
+    }
+
+    @Test
+    fun `open in maps works for a vault item with a location`() = runTest {
+        val point = GeoPoint(4.711, -74.0721)
+        media.detailsById[-3] = mediaDetails(location = point)
+        val viewModel = vaultViewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.OpenInMapsClicked)
+            assertEquals(Effect.OpenMap(point), awaitItem())
+        }
+    }
+
     @Test
     fun `Veil Keys shows every tag and never hides`() = runTest {
         val beach = tags.add("Beach")
