@@ -79,6 +79,7 @@ import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.ui.sharedMediaElement
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.core.vault.VaultDeleteDialog
+import com.syes.mgalery.core.vault.VaultShareDialog
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
 import com.syes.mgalery.domain.model.MediaType
@@ -165,6 +166,12 @@ fun ViewerScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     covered: Boolean = false,
 ) {
+    if (state.confirmShare != null) {
+        VaultShareDialog(
+            onConfirm = { onIntent(Intent.VaultShareConfirmed) },
+            onDismiss = { onIntent(Intent.VaultShareDismissed) },
+        )
+    }
     state.confirmDeleteId?.let {
         VaultDeleteDialog(
             confirm = DeleteConfirm(ordinary = 0, vault = 1),

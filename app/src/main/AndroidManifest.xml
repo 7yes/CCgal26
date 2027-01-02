@@ -59,6 +59,17 @@
             </intent-filter>
         </activity>
 
+        <!--
+            Share URIs of vault items (plan 5.7): read only, served from memory-backed decryption,
+            unguessable short-lived tokens. Not exported: only the app the user picks in the
+            Sharesheet gets a per-URI grant (FLAG_GRANT_READ_URI_PERMISSION).
+        -->
+        <provider
+            android:name="com.syes.mgalery.data.vault.VaultShareProvider"
+            android:authorities="com.syes.mgalery.vaultshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- WorkManager's foreground service, typed for the vault worker. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -50,6 +50,7 @@ class VaultDeleteWalTest {
             FakeVaultMoveScheduler(),
             h.originals,
             VaultGate { true },
+            ShareGrantStore(),
         )
         val vaultId = h.givenSecured(1, randomBytes(5_000, 1))
         db.openHelper.writableDatabase.execSQL(

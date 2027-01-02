@@ -3,11 +3,15 @@ package com.syes.mgalery.keys.browse
 import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
+import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharing
+import com.syes.mgalery.data.vault.VaultShareResult
 import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.testing.FakeConsentRequest
 import com.syes.mgalery.domain.testing.FakeMediaRepository
 import com.syes.mgalery.domain.testing.FakeSettingsRepository
@@ -15,6 +19,7 @@ import com.syes.mgalery.domain.testing.FakeTagRepository
 import com.syes.mgalery.domain.testing.FakeTrashRepository
 import com.syes.mgalery.domain.testing.FakeVaultRepository
 import com.syes.mgalery.domain.testing.mediaItem
+import com.syes.mgalery.domain.usecase.media.GetPrivateShareItems
 import com.syes.mgalery.domain.usecase.media.ObservePrivateMedia
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
@@ -23,6 +28,7 @@ import com.syes.mgalery.domain.usecase.vault.DeleteVaultItems
 import com.syes.mgalery.feature.grid.TimelineItem
 import com.syes.mgalery.keys.browse.PrivateBrowserContract.Effect
 import com.syes.mgalery.keys.browse.PrivateBrowserContract.Intent
+import com.syes.mgalery.testing.FakeVaultShareGrants
 import com.syes.mgalery.testing.MainDispatcherRule
 import com.syes.mgalery.testing.trashActions
 import kotlinx.coroutines.flow.Flow
@@ -53,6 +59,8 @@ class PrivateBrowserViewModelTest {
 
     private val trash = FakeTrashRepository()
     private val vault = FakeVaultRepository()
+    private val shareGrants = FakeVaultShareGrants()
+    private var vaultSharing = VaultSharing(shareGrants)
 
     private fun viewModel() = PrivateBrowserViewModel(
         ObserveTags(tags),
@@ -61,7 +69,146 @@ class PrivateBrowserViewModelTest {
         SetGridColumns(settings),
         trashActions(trash),
         VaultDeleter(DeleteVaultItems(vault)),
+        GetPrivateShareItems(media),
+        vaultSharing,
     )
+
+    // --- Share (Task 19)
+
+    @Test
+    fun `an ordinary private selection shares by its own uri with no question`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(2L, 3L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            assertEquals(
+                Effect.Share(
+                    listOf(
+                        ShareItem(mediaItem(3).uri, "image/jpeg"),
+                        ShareItem(mediaItem(2).uri, "image/jpeg"),
+                    ),
+                ),
+                awaitItem(),
+            )
+        }
+
+        assertTrue(shareGrants.calls.isEmpty())
+        assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
+    @Test
+    fun `the private items are shared even though nothing is revealed`() = runTest {
+        // Item 1 has no private tag: a stray id never leaks out through Keys.
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 4L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            assertEquals(
+                Effect.Share(listOf(ShareItem(mediaItem(4).uri, "image/jpeg"))),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `a vault item asks once, then shares through the provider next to ordinary ones`() =
+        runTest {
+            media.items.value = listOf(mediaItem(-1, isVault = true)) + media.items.value
+            val viewModel = viewModel()
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L, 2L)))
+
+            viewModel.effects.test {
+                viewModel.onIntent(Intent.ShareSelected)
+                expectNoEvents()
+                assertTrue(viewModel.state.value.confirmShare)
+
+                viewModel.onIntent(Intent.ShareConfirmed)
+                assertEquals(
+                    Effect.Share(
+                        listOf(
+                            ShareItem(FakeVaultShareGrants.uriOf(-1), "image/png"),
+                            ShareItem(mediaItem(2).uri, "image/jpeg"),
+                        ),
+                    ),
+                    awaitItem(),
+                )
+            }
+            assertEquals(listOf(listOf(-1L)), shareGrants.calls)
+
+            // Asked once per session: the next vault share goes straight through.
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            viewModel.effects.test {
+                viewModel.onIntent(Intent.ShareSelected)
+                assertTrue(awaitItem() is Effect.Share)
+            }
+        }
+
+    @Test
+    fun `dismissing the question shares nothing and keeps the selection`() = runTest {
+        media.items.value = listOf(mediaItem(-1, isVault = true)) + media.items.value
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareDismissed)
+            expectNoEvents()
+        }
+
+        assertEquals(setOf(-1L), viewModel.state.value.selection)
+        assertTrue(shareGrants.calls.isEmpty())
+    }
+
+    @Test
+    fun `a locked vault says so`() = runTest {
+        media.items.value = listOf(mediaItem(-1, isVault = true)) + media.items.value
+        shareGrants.result = VaultShareResult.Locked
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareLocked), awaitItem())
+            expectNoEvents()
+        }
+        assertEquals(setOf(-1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `a failed grant says so`() = runTest {
+        media.items.value = listOf(mediaItem(-1, isVault = true)) + media.items.value
+        shareGrants.result = VaultShareResult.Failed
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareFailed), awaitItem())
+        }
+        assertEquals(setOf(-1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `a selection over the cap with a vault item says too many and grants nothing`() = runTest {
+        media.items.value = listOf(mediaItem(-1, isVault = true)) + media.items.value
+        val viewModel = viewModel()
+        val ids = (1L..MAX_SHARE_COUNT.toLong()).toSet() + -1L
+        viewModel.onIntent(Intent.SelectionChanged(ids))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareTooMany), awaitItem())
+            expectNoEvents()
+        }
+
+        assertTrue(shareGrants.calls.isEmpty())
+        assertEquals(ids, viewModel.state.value.selection)
+    }
 
     @Test
     fun `chips list private tags only`() = runTest {

@@ -48,6 +48,13 @@ interface MediaRepository {
         revealed: Set<Long> = emptySet(),
     ): List<ShareItem>
 
+    /**
+     * Veil Keys' variant of [shareItemsOf] (its browse is inclusive, spec 3.5): content URI and MIME
+     * type of the items among [mediaIds] that carry a private tag or live in the vault, whatever
+     * is revealed. Binned and unavailable items are left out; nothing else is.
+     */
+    suspend fun privateShareItemsOf(mediaIds: List<Long>): List<ShareItem>
+
     /** The pictures among [mediaIds] the gallery shows with [revealed] (not binned, not hidden). */
     suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long> = emptySet()): Set<Long>
 

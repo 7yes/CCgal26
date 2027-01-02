@@ -80,11 +80,27 @@ class VaultCycleRealTest {
         assertEquals(1, rig.resolver.delete(Uri.parse(originalUri), null, null))
     }
 
-    /** Insert, index, enqueue, move in; returns (original id, vault id). */
+    /**
+     * One private tag per test. Since the Task 17 review fix an ENCRYPTED item without a private tag
+     * is never offered for deletion (its original is given back), so every move-in that goes on to
+     * `secure()` needs one; a restore needs it removed again ([unprivate]).
+     */
+    private val privateTagId: Long by lazy {
+        runBlocking { tagDao.insert(TagEntity(name = "pt_${rig.runId}", isPrivate = true)) }
+    }
+
+    private suspend fun makePrivate(originalId: Long) =
+        tagDao.assign(listOf(originalId), listOf(privateTagId))
+
+    private suspend fun unprivate(vaultId: Long) =
+        tagDao.remove(listOf(vaultId), listOf(privateTagId))
+
+    /** Insert, index, tag private, enqueue, move in; returns (original id, vault id). */
     private fun moveIn(name: String, bytes: ByteArray): Pair<Long, Long> = runBlocking {
         val uri = rig.insert(name, bytes)
         val id = idOf(uri)
         assertTrue(rig.syncer.index(MediaStore.getVolumeName(uri), listOf(id)))
+        makePrivate(id)
         assertEquals(1, rig.repo.enqueueMoveIn(listOf(id)))
         val result = rig.newMover().moveIn(id)
         assertTrue("$result", result is MoveInResult.Committed)
@@ -250,6 +266,7 @@ class VaultCycleRealTest {
         val id = idOf(uri)
         assertTrue(rig.syncer.index(MediaStore.getVolumeName(uri), listOf(id)))
         assertEquals(total, mediaDao.get(id)!!.size)
+        makePrivate(id)
         assertEquals(1, rig.repo.enqueueMoveIn(listOf(id)))
         val vaultId = (rig.newMover().moveIn(id) as MoveInResult.Committed).vaultId
 
@@ -262,6 +279,7 @@ class VaultCycleRealTest {
         assertTrue(rig.cipher.verify(rig.storage.itemFile(item.fileName), vaultId, sealed))
 
         secure(id)
+        unprivate(vaultId)
         assertEquals(1, rig.repo.enqueueMoveOut(listOf(vaultId)).handled)
         val newId = (rig.newMover().moveOut(vaultId) as MoveOutResult.Restored).newMediaId
         assertEquals(expected, rig.sha256Of(rig.contentUri(newId)))
@@ -317,6 +335,7 @@ class VaultCycleRealTest {
         val bytes = jpeg()
         val (originalId, vaultId) = moveIn("${rig.prefix}51.jpg", bytes)
         secure(originalId)
+        unprivate(vaultId)
         assertEquals(1, rig.repo.enqueueMoveOut(listOf(vaultId)).handled)
         rig.outHook = { if (it == MoveOutStep.PUBLISHED) throw CrashAt("after $it") }
         try {
@@ -346,6 +365,7 @@ class VaultCycleRealTest {
     fun aTamperedVaultFileFailsTheRestoreCleanly() = runBlocking<Unit> {
         val (originalId, vaultId) = moveIn("${rig.prefix}60.jpg", jpeg())
         secure(originalId)
+        unprivate(vaultId)
         assertEquals(1, rig.repo.enqueueMoveOut(listOf(vaultId)).handled)
         val file = rig.storage.itemFile(dao.item(vaultId)!!.fileName)
         val before = file.length()
@@ -429,6 +449,7 @@ class VaultCycleRealTest {
         val bytes = jpeg()
         val (originalId, vaultId) = moveIn("${rig.prefix}82.jpg", bytes)
         secure(originalId)
+        unprivate(vaultId)
         assertEquals(1, rig.repo.enqueueMoveOut(listOf(vaultId)).handled)
         val fileName = dao.item(vaultId)!!.fileName
         rig.outHook = {

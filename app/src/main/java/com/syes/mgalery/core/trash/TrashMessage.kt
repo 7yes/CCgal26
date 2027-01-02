@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalResources
 import com.syes.mgalery.R
+import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import kotlinx.coroutines.launch
 
 /** What to tell the user after a consent round trip (spec §7: "Cancelled" when declined). */
@@ -24,12 +25,14 @@ sealed interface TrashMessage {
 
     data object Cancelled : TrashMessage
 
-    /**
-     * Share was asked for an item stored in the encrypted vault (routed properly in plan Task 19;
-     * until then refused here, never run against MediaStore). Delete is handled by
-     * [VaultDeleted] / [VaultDeleteFailed] (Task 18).
-     */
-    data object NotAvailableForPrivate : TrashMessage
+    /** A share that includes vault items was asked for while the vault gate is closed (Task 19). */
+    data object ShareLocked : TrashMessage
+
+    /** A share with vault items asked for more than `MAX_SHARE_COUNT` items: nothing was granted. */
+    data object ShareTooMany : TrashMessage
+
+    /** A share that includes vault items could not be prepared (an item missing or corrupt). */
+    data object ShareFailed : TrashMessage
 
     /**
      * Vault items were deleted for good (no bin, no Undo). [kept] were refused because they are
@@ -62,8 +65,15 @@ suspend fun SnackbarHostState.showTrashMessage(
 
         TrashMessage.Cancelled -> resources.getString(R.string.trash_cancelled)
 
-        TrashMessage.NotAvailableForPrivate ->
-            resources.getString(R.string.private_item_not_available_yet)
+        TrashMessage.ShareLocked -> resources.getString(R.string.vault_share_locked)
+
+        TrashMessage.ShareFailed -> resources.getString(R.string.vault_share_failed)
+
+        TrashMessage.ShareTooMany -> resources.getQuantityString(
+            R.plurals.share_too_many,
+            MAX_SHARE_COUNT,
+            MAX_SHARE_COUNT,
+        )
 
         is TrashMessage.VaultDeleted -> vaultDeletedText(resources, message)
 

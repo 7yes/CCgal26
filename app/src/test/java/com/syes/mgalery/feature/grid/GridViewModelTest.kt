@@ -7,6 +7,8 @@ import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharing
+import com.syes.mgalery.data.vault.VaultShareResult
 import com.syes.mgalery.domain.model.AppSettings
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.LockState
@@ -36,6 +38,7 @@ import com.syes.mgalery.domain.usecase.settings.SetGridColumns
 import com.syes.mgalery.domain.usecase.vault.DeleteVaultItems
 import com.syes.mgalery.feature.grid.GridContract.Effect
 import com.syes.mgalery.feature.grid.GridContract.Intent
+import com.syes.mgalery.testing.FakeVaultShareGrants
 import com.syes.mgalery.testing.MainDispatcherRule
 import com.syes.mgalery.testing.trashActions
 import java.time.Clock
@@ -47,6 +50,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,6 +73,8 @@ class GridViewModelTest {
     private val selection = FakeRevealSelectionRepository()
     private val tags = FakeTagRepository()
     private val vault = FakeVaultRepository()
+    private val shareGrants = FakeVaultShareGrants()
+    private var vaultSharing = VaultSharing(shareGrants)
 
     private fun viewModel(
         mediaRepository: MediaRepository = media,
@@ -82,6 +88,7 @@ class GridViewModelTest {
         GetShareItems(mediaRepository, revealed),
         trashActions(trash),
         VaultDeleter(DeleteVaultItems(vault)),
+        vaultSharing,
         clock,
         ObserveLockState(lock),
         FilterVisible(mediaRepository, revealed),
@@ -93,18 +100,263 @@ class GridViewModelTest {
     }
 
     @Test
-    fun `sharing a selection with a vault item is refused with a message and no share`() = runTest {
+    fun `the first share with a vault item asks and shares nothing yet`() = runTest {
         withVaultItem()
         val viewModel = viewModel()
         viewModel.onIntent(Intent.SelectionChanged(setOf(1L, -1L)))
 
         viewModel.effects.test {
             viewModel.onIntent(Intent.ShareSelected)
-            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
             expectNoEvents()
         }
-        // The selection stays so the user can trim it.
+
+        assertTrue(viewModel.state.value.confirmShare)
+        assertTrue(shareGrants.calls.isEmpty())
+        // The selection stays until the question is answered.
         assertEquals(setOf(1L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `confirming shares a mix, ordinary uris next to provider uris`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, -1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(
+                Effect.Share(
+                    listOf(
+                        ShareItem(mediaItem(1).uri, "image/jpeg"),
+                        ShareItem(FakeVaultShareGrants.uriOf(-1), "image/png"),
+                    ),
+                ),
+                awaitItem(),
+            )
+        }
+
+        assertEquals(listOf(listOf(-1L)), shareGrants.calls)
+        assertFalse(viewModel.state.value.confirmShare)
+        assertEquals(emptySet<Long>(), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `the question is asked once per session, even across screens`() = runTest {
+        withVaultItem()
+        val first = viewModel()
+        first.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        first.onIntent(Intent.ShareSelected)
+        first.onIntent(Intent.ShareConfirmed)
+
+        // Same session: the next share (here from a fresh grid) goes straight through.
+        val second = viewModel()
+        second.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        second.effects.test {
+            second.onIntent(Intent.ShareSelected)
+            assertTrue(awaitItem() is Effect.Share)
+        }
+        assertFalse(second.state.value.confirmShare)
+    }
+
+    @Test
+    fun `a new session asks again`() = runTest {
+        withVaultItem()
+        val first = viewModel()
+        first.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        first.onIntent(Intent.ShareSelected)
+        first.onIntent(Intent.ShareConfirmed)
+
+        // The process died: a new VaultSharing knows nothing.
+        vaultSharing = VaultSharing(shareGrants)
+        val again = viewModel()
+        again.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        again.onIntent(Intent.ShareSelected)
+
+        assertTrue(again.state.value.confirmShare)
+    }
+
+    @Test
+    fun `locking Veil does not start a new session`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            viewModel.onIntent(Intent.ShareSelected)
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertTrue(awaitItem() is Effect.Share)
+
+            lock.set(LockState.UNLOCKED)
+            lock.set(LockState.LOCKED)
+            lock.set(LockState.UNLOCKED)
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            viewModel.onIntent(Intent.ShareSelected)
+            assertTrue(awaitItem() is Effect.Share)
+        }
+    }
+
+    @Test
+    fun `dismissing the question shares nothing, grants nothing and keeps the selection`() =
+        runTest {
+            withVaultItem()
+            val viewModel = viewModel()
+            viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+            viewModel.onIntent(Intent.ShareSelected)
+
+            viewModel.effects.test {
+                viewModel.onIntent(Intent.ShareDismissed)
+                expectNoEvents()
+            }
+
+            assertFalse(viewModel.state.value.confirmShare)
+            assertTrue(shareGrants.calls.isEmpty())
+            assertEquals(setOf(-1L), viewModel.state.value.selection)
+            // Still unanswered: the next share asks again.
+            viewModel.onIntent(Intent.ShareSelected)
+            assertTrue(viewModel.state.value.confirmShare)
+        }
+
+    @Test
+    fun `confirming twice shares once`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.onIntent(Intent.ShareConfirmed)
+        viewModel.onIntent(Intent.ShareConfirmed)
+
+        assertEquals(1, shareGrants.calls.size)
+    }
+
+    @Test
+    fun `an ordinary selection never asks and never touches the vault`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, 2L)))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareSelected)
+            assertTrue(awaitItem() is Effect.Share)
+        }
+
+        assertFalse(viewModel.state.value.confirmShare)
+        assertTrue(shareGrants.calls.isEmpty())
+    }
+
+    @Test
+    fun `a locked vault says so and shares nothing`() = runTest {
+        withVaultItem()
+        shareGrants.result = VaultShareResult.Locked
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, -1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareLocked), awaitItem())
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `an item that cannot be read fails the whole share with a message`() = runTest {
+        withVaultItem()
+        shareGrants.result = VaultShareResult.Failed
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(1L, -1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareFailed), awaitItem())
+            expectNoEvents()
+        }
+        // Nothing was shared: the selection is back, to try again or trim.
+        assertEquals(setOf(1L, -1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `a locked vault while Veil is unlocked gives the selection back`() = runTest {
+        withVaultItem()
+        lock.set(LockState.UNLOCKED)
+        shareGrants.result = VaultShareResult.Locked
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareLocked), awaitItem())
+        }
+
+        assertEquals(setOf(-1L), viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `a locked vault while Veil is locked leaves no selection behind`() = runTest {
+        withVaultItem()
+        lock.set(LockState.UNLOCKED)
+        shareGrants.result = VaultShareResult.Locked
+        val viewModel = viewModel()
+        lock.set(LockState.LOCKED)
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareLocked), awaitItem())
+        }
+
+        assertTrue(viewModel.state.value.selection.isEmpty())
+    }
+
+    @Test
+    fun `a selection over the cap with a vault item says too many and never builds an intent`() =
+        runTest {
+            withVaultItem()
+            val viewModel = viewModel()
+            val ids = (1L..MAX_SHARE_COUNT.toLong()).toSet() + -1L
+            viewModel.onIntent(Intent.SelectionChanged(ids))
+            viewModel.onIntent(Intent.ShareSelected)
+
+            viewModel.effects.test {
+                viewModel.onIntent(Intent.ShareConfirmed)
+                assertEquals(Effect.ShowMessage(TrashMessage.ShareTooMany), awaitItem())
+                expectNoEvents()
+            }
+
+            assertTrue(shareGrants.calls.isEmpty())
+            // Kept, to be trimmed.
+            assertEquals(ids, viewModel.state.value.selection)
+        }
+
+    @Test
+    fun `an unexpected failure of the grant is a message, not a crash`() = runTest {
+        withVaultItem()
+        shareGrants.failure = IllegalStateException("boom")
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareFailed), awaitItem())
+        }
+    }
+
+    @Test
+    fun `locking Veil closes the open question`() = runTest {
+        withVaultItem()
+        val viewModel = viewModel()
+        viewModel.onIntent(Intent.SelectionChanged(setOf(-1L)))
+        viewModel.onIntent(Intent.ShareSelected)
+        assertTrue(viewModel.state.value.confirmShare)
+
+        lock.set(LockState.UNLOCKED)
+        lock.set(LockState.LOCKED)
+
+        assertFalse(viewModel.state.value.confirmShare)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.syes.mgalery.feature.grid
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.syes.mgalery.core.image.isVaultUri
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.privacy.isVaultId
 import com.syes.mgalery.core.share.MAX_SHARE_COUNT
@@ -10,6 +11,8 @@ import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharePreparation
+import com.syes.mgalery.core.vault.VaultSharing
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.LockState
 import com.syes.mgalery.domain.model.MediaFilter
@@ -49,8 +52,9 @@ class GridViewModel @AssistedInject constructor(
     private val getShareItems: GetShareItems,
     private val trashActions: TrashActions,
     private val vaultDeleter: VaultDeleter,
+    private val vaultSharing: VaultSharing,
     private val clock: Clock,
-    observeLockState: ObserveLockState,
+    private val observeLockState: ObserveLockState,
     private val filterVisible: FilterVisible,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
@@ -89,7 +93,7 @@ class GridViewModel @AssistedInject constructor(
             .onEach {
                 clearSelectionOnApproval = false
                 clearSelection()
-                reduce { copy(confirmDelete = null) }
+                reduce { copy(confirmDelete = null, confirmShare = false) }
             }
             .launchIn(viewModelScope)
     }
@@ -113,22 +117,23 @@ class GridViewModel @AssistedInject constructor(
             Intent.ClearSelection -> clearSelection()
 
             Intent.ShareSelected -> {
-                // Read and cleared before suspending, so a double tap shares once.
                 val ids = currentState.selection
                 if (ids.isEmpty()) return
-                // Vault items are shared through plan Task 19; until then nothing reaches MediaStore.
-                if (ids.any(::isVaultId)) {
-                    emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
-                    return
+                // Vault items leave Veil decrypted: the first time in a session the user is asked.
+                if (vaultSharing.needsConfirmation(ids)) {
+                    reduce { copy(confirmShare = true) }
+                } else {
+                    startShare(ids)
                 }
-                // Past the cap the Route refuses to share and says so: the selection stays, to be
-                // trimmed. (There are never more URIs than IDs.)
-                if (ids.size <= MAX_SHARE_COUNT) clearSelection()
-                // GetShareItems already keeps only visible items (the same rule as FilterVisible).
-                viewModelScope.launch {
-                    val items = getShareItems(ids)
-                    if (items.isNotEmpty()) emit(Effect.Share(items))
-                }
+            }
+
+            Intent.ShareDismissed -> reduce { copy(confirmShare = false) }
+
+            Intent.ShareConfirmed -> {
+                if (!currentState.confirmShare) return
+                vaultSharing.confirm()
+                reduce { copy(confirmShare = false) }
+                startShare(currentState.selection)
             }
 
             Intent.TagSelected -> {
@@ -191,6 +196,51 @@ class GridViewModel @AssistedInject constructor(
     }
 
     private fun clearSelection() = reduce { copy(selection = emptySet()) }
+
+    /**
+     * [ids] is read and cleared before suspending, so a double tap shares once. Past the cap the
+     * Route refuses to share and says so: the selection stays, to be trimmed (and no grant is made
+     * for a share that cannot happen). GetShareItems already keeps only visible items (the same
+     * rule as FilterVisible); vault items get their share-provider URI at this moment.
+     */
+    private fun startShare(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val withinCap = ids.size <= MAX_SHARE_COUNT
+        if (withinCap) clearSelection()
+        viewModelScope.launch {
+            val items = getShareItems(ids)
+            if (items.isEmpty()) return@launch
+            if (!withinCap || items.size > MAX_SHARE_COUNT) {
+                // A raw `veil-vault://` uri must never reach the intent: with vault items the
+                // message replaces the share; ordinary items still go to the Route, which says it.
+                if (items.any { isVaultUri(it.uri) }) {
+                    emit(Effect.ShowMessage(TrashMessage.ShareTooMany))
+                } else {
+                    emit(Effect.Share(items))
+                }
+                return@launch
+            }
+            when (val prepared = vaultSharing.prepare(items)) {
+                is VaultSharePreparation.Ready -> emit(Effect.Share(prepared.items))
+
+                VaultSharePreparation.Locked -> {
+                    // Not restored while Veil is locked: a selection must not outlive the lock.
+                    if (observeLockState().value != LockState.LOCKED) restoreSelection(ids)
+                    emit(Effect.ShowMessage(TrashMessage.ShareLocked))
+                }
+
+                VaultSharePreparation.Failed -> {
+                    restoreSelection(ids)
+                    emit(Effect.ShowMessage(TrashMessage.ShareFailed))
+                }
+            }
+        }
+    }
+
+    /** The share did not happen: give the selection back, unless a new one was started meanwhile. */
+    private fun restoreSelection(ids: Set<Long>) {
+        if (currentState.selection.isEmpty()) reduce { copy(selection = ids) }
+    }
 
     /**
      * The user confirmed. Cleared first, so a double tap deletes once. The vault ids leave the

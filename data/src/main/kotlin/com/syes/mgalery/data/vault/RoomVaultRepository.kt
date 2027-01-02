@@ -26,16 +26,18 @@ class RoomVaultRepository @Inject constructor(
     private val scheduler: VaultMoveScheduler,
     private val originals: VaultOriginals,
     private val gate: VaultGate,
+    /** Share grants of an item die with it (plan §5.7): must be THE store the provider reads. */
+    private val shares: ShareGrantStore,
 ) : VaultRepository,
     VaultReconciler {
 
-    /** For tests that do not exercise the gate: it is open. */
+    /** For tests that do not exercise the gate or share grants: it is open, the store is its own. */
     internal constructor(
         dao: VaultDao,
         storage: VaultStorage,
         scheduler: VaultMoveScheduler,
         originals: VaultOriginals,
-    ) : this(dao, storage, scheduler, originals, VaultGate { true })
+    ) : this(dao, storage, scheduler, originals, VaultGate { true }, ShareGrantStore())
 
     // Name allocation checks the disk (`VaultStorage.newName`): off the caller's thread.
     override suspend fun enqueueMoveIn(mediaIds: List<Long>): Int = withContext(Dispatchers.IO) {
@@ -161,6 +163,7 @@ class RoomVaultRepository @Inject constructor(
                             val result = dao.deleteSecuredItem(id)
                             when (result.result) {
                                 ItemDeletion.Result.DELETED -> {
+                                    shares.revoke(listOf(id))
                                     deleteFilesQuietly(result.fileName, result.thumbName)
                                     deleted++
                                 }

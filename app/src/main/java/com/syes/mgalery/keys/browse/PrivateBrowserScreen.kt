@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -44,8 +45,10 @@ import com.syes.mgalery.R
 import com.syes.mgalery.core.consent.rememberConsentLauncher
 import com.syes.mgalery.core.mvi.CollectEffects
 import com.syes.mgalery.core.paging.isLoadedEmpty
+import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.vault.VaultDeleteDialog
+import com.syes.mgalery.core.vault.VaultShareDialog
 import com.syes.mgalery.designsystem.component.EmptyState
 import com.syes.mgalery.feature.grid.PhotoGrid
 import com.syes.mgalery.feature.grid.TimelineItem
@@ -68,8 +71,10 @@ fun PrivateBrowserRoute(
     val launchConsent = rememberConsentLauncher { granted ->
         viewModel.onIntent(Intent.ConsentResult(granted))
     }
+    val share = rememberMediaSharer(snackbarHostState)
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
+            is Effect.Share -> share(effect.items)
             is Effect.OpenViewer -> onOpenPhoto(effect.tagId, effect.mediaId)
             is Effect.LaunchConsent -> launchConsent(effect.request)
             is Effect.ShowMessage -> showMessage(effect.message)
@@ -104,6 +109,7 @@ fun PrivateBrowserScreen(
                 SelectionBar(
                     count = state.selection.size,
                     onClear = { onIntent(Intent.ClearSelection) },
+                    onShare = { onIntent(Intent.ShareSelected) },
                     onDelete = { onIntent(Intent.DeleteSelected) },
                 )
             } else {
@@ -134,6 +140,12 @@ fun PrivateBrowserScreen(
             onDismiss = { onIntent(Intent.DeleteDismissed) },
         )
     }
+    if (state.confirmShare) {
+        VaultShareDialog(
+            onConfirm = { onIntent(Intent.ShareConfirmed) },
+            onDismiss = { onIntent(Intent.ShareDismissed) },
+        )
+    }
 }
 
 @Composable
@@ -161,7 +173,12 @@ private fun TagChips(state: State, onIntent: (Intent) -> Unit) {
 
 /** Same height as the chip row, so the grid does not jump when a selection starts. */
 @Composable
-private fun SelectionBar(count: Int, onClear: () -> Unit, onDelete: () -> Unit) {
+private fun SelectionBar(
+    count: Int,
+    onClear: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -177,6 +194,12 @@ private fun SelectionBar(count: Int, onClear: () -> Unit, onDelete: () -> Unit) 
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
+        IconButton(onClick = onShare) {
+            Icon(
+                Icons.Outlined.Share,
+                contentDescription = stringResource(R.string.action_share),
+            )
+        }
         IconButton(onClick = onDelete) {
             Icon(
                 Icons.Outlined.Delete,

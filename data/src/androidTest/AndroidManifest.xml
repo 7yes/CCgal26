@@ -5,4 +5,17 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
+    <application>
+        <!--
+            The real share provider under a test authority (the app's own authority would clash
+            when Veil is installed next to the test APK), as a subclass that VaultShareRealTest
+            wires to its endpoint.
+        -->
+        <provider
+            android:name="com.syes.mgalery.data.vault.TestVaultShareProvider"
+            android:authorities="com.syes.mgalery.data.test.vaultshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
 </manifest>

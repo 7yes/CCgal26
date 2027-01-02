@@ -3,13 +3,19 @@ package com.syes.mgalery.keys.browse
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.syes.mgalery.core.image.isVaultUri
 import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.privacy.isVaultId
+import com.syes.mgalery.core.share.MAX_SHARE_COUNT
 import com.syes.mgalery.core.trash.TrashActions
+import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharePreparation
+import com.syes.mgalery.core.vault.VaultSharing
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.TagScope
+import com.syes.mgalery.domain.usecase.media.GetPrivateShareItems
 import com.syes.mgalery.domain.usecase.media.ObservePrivateMedia
 import com.syes.mgalery.domain.usecase.settings.ObserveAppSettings
 import com.syes.mgalery.domain.usecase.settings.SetGridColumns
@@ -45,6 +51,8 @@ class PrivateBrowserViewModel @Inject constructor(
     private val setGridColumns: SetGridColumns,
     private val trashActions: TrashActions,
     private val vaultDeleter: VaultDeleter,
+    private val getPrivateShareItems: GetPrivateShareItems,
+    private val vaultSharing: VaultSharing,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     private val selected = MutableStateFlow<Long?>(null)
@@ -112,6 +120,26 @@ class PrivateBrowserViewModel @Inject constructor(
 
             Intent.DeleteDismissed -> reduce { copy(confirmDelete = null) }
 
+            Intent.ShareSelected -> {
+                val ids = currentState.selection
+                if (ids.isEmpty()) return
+                // Vault items leave Veil decrypted: the first time in a session the user is asked.
+                if (vaultSharing.needsConfirmation(ids)) {
+                    reduce { copy(confirmShare = true) }
+                } else {
+                    startShare(ids)
+                }
+            }
+
+            Intent.ShareDismissed -> reduce { copy(confirmShare = false) }
+
+            Intent.ShareConfirmed -> {
+                if (!currentState.confirmShare) return
+                vaultSharing.confirm()
+                reduce { copy(confirmShare = false) }
+                startShare(currentState.selection)
+            }
+
             Intent.DeleteConfirmed -> confirmDelete()
 
             is Intent.ConsentResult -> {
@@ -128,6 +156,47 @@ class PrivateBrowserViewModel @Inject constructor(
                 trashActions.restore(intent.mediaIds)
             }
         }
+    }
+
+    /**
+     * Read and cleared before suspending, so a double tap shares once. Past the cap the Route
+     * refuses and says so, and the selection stays to be trimmed (no grant is made for it).
+     */
+    private fun startShare(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val withinCap = ids.size <= MAX_SHARE_COUNT
+        if (withinCap) reduce { copy(selection = emptySet()) }
+        viewModelScope.launch {
+            val items = getPrivateShareItems(ids)
+            if (items.isEmpty()) return@launch
+            if (!withinCap || items.size > MAX_SHARE_COUNT) {
+                // A raw `veil-vault://` uri must never reach the intent.
+                if (items.any { isVaultUri(it.uri) }) {
+                    emit(Effect.ShowMessage(TrashMessage.ShareTooMany))
+                } else {
+                    emit(Effect.Share(items))
+                }
+                return@launch
+            }
+            when (val prepared = vaultSharing.prepare(items)) {
+                is VaultSharePreparation.Ready -> emit(Effect.Share(prepared.items))
+
+                VaultSharePreparation.Locked -> {
+                    restoreSelection(ids)
+                    emit(Effect.ShowMessage(TrashMessage.ShareLocked))
+                }
+
+                VaultSharePreparation.Failed -> {
+                    restoreSelection(ids)
+                    emit(Effect.ShowMessage(TrashMessage.ShareFailed))
+                }
+            }
+        }
+    }
+
+    /** The share did not happen: give the selection back, unless a new one was started meanwhile. */
+    private fun restoreSelection(ids: Set<Long>) {
+        if (currentState.selection.isEmpty()) reduce { copy(selection = ids) }
     }
 
     /** Cleared first, so a double tap deletes once; vault ids leave the selection once handled. */

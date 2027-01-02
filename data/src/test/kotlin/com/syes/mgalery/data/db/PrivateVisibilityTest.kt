@@ -163,6 +163,26 @@ class PrivateVisibilityTest {
     }
 
     @Test
+    fun `Keys share rows are the shown private pictures, revealed or not, newest first`() =
+        runTest {
+            seed()
+
+            // 2, 3 and 4 carry a private tag; 6 too (beach + ana); 1 and 5 have none; 7 and 9 are in
+            // the bin and 8 is unavailable: all left out, whatever was asked.
+            assertEquals(
+                listOf(6L, 4L, 3L, 2L).map { mediaEntity(it).uri },
+                mediaDao.privateShareRows((1L..9L).toList()).map { it.uri },
+            )
+            assertEquals(
+                emptyList<String>(),
+                mediaDao.privateShareRows(listOf(1, 5, 7, 8, 9)).map {
+                    it.uri
+                },
+            )
+            assertEquals(emptyList<String>(), mediaDao.privateShareRows(emptyList()).map { it.uri })
+        }
+
+    @Test
     fun `visible ids follow VisibilityPolicy for every reveal set`() = runTest {
         seed()
         for (revealed in revealSets) {

@@ -17,6 +17,8 @@ object ViewerContract {
         val initialPage: Int? = null,
         val chromeVisible: Boolean = true,
         val confirmDeleteId: Long? = null,
+        /** The vault item waiting for the once-per-session "decrypted copy" question to be answered. */
+        val confirmShare: ShareItem? = null,
     ) : UiState
 
     sealed interface Intent : UiIntent {
@@ -30,6 +32,10 @@ object ViewerContract {
         /** The confirmation of a vault item's permanent deletion was accepted / dismissed. */
         data object VaultDeleteConfirmed : Intent
         data object VaultDeleteDismissed : Intent
+
+        /** The first-share-of-the-session question was accepted / dismissed. */
+        data object VaultShareConfirmed : Intent
+        data object VaultShareDismissed : Intent
 
         /** The system consent dialog (or MANAGE_MEDIA) answered. */
         data class ConsentResult(val granted: Boolean) : Intent

@@ -219,6 +219,13 @@ interface MediaDao {
     @Query("SELECT m.uri, m.mimeType FROM media m WHERE m.id IN (:ids) AND $VISIBLE $NEWEST_FIRST")
     suspend fun visibleShareRows(ids: List<Long>, revealedIds: List<Long>): List<ShareRow>
 
+    /** Veil Keys: every shown item with a private tag (vault items always have one), revealed or not. */
+    @Query(
+        "SELECT m.uri, m.mimeType FROM media m WHERE m.id IN (:ids) AND $SHOWN " +
+            "AND $HAS_PRIVATE_TAGS $NEWEST_FIRST",
+    )
+    suspend fun privateShareRows(ids: List<Long>): List<ShareRow>
+
     @Query("SELECT m.id FROM media m WHERE m.id IN (:ids) AND $VISIBLE")
     suspend fun visibleIds(ids: List<Long>, revealedIds: List<Long>): List<Long>
 

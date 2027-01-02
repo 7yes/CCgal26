@@ -55,6 +55,64 @@ class ShareMediaTest {
         assertTrue(one.message!!.none { it.isDigit() })
     }
 
+    // --- Task 19: vault items arrive as share-provider uris (VaultSharing swaps them in).
+
+    private val sharedVault =
+        ShareItem(
+            "content://com.syes.mgalery.vaultshare/AAAAAAAAAAAAAAAAAAAAAA/IMG%201.jpg",
+            "image/png",
+        )
+    private val sharedVaultVideo =
+        ShareItem(
+            "content://com.syes.mgalery.vaultshare/BBBBBBBBBBBBBBBBBBBBBB/clip.mp4",
+            "video/mp4",
+        )
+
+    @Test
+    fun `one vault item is sent with ACTION_SEND, its real type and a read grant`() {
+        val send = shareMediaIntent(listOf(sharedVault)).target()
+
+        assertEquals(Intent.ACTION_SEND, send.action)
+        assertEquals("image/png", send.type)
+        assertEquals(
+            sharedVault.uri.toUri(),
+            send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java),
+        )
+        assertEquals(sharedVault.uri.toUri(), send.clipData?.getItemAt(0)?.uri)
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `a mixed selection is one ACTION_SEND_MULTIPLE with every uri in extra and clip`() {
+        val send = shareMediaIntent(listOf(first, sharedVault, video, sharedVaultVideo)).target()
+        val expected = listOf(first, sharedVault, video, sharedVaultVideo).map { it.uri.toUri() }
+
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, send.action)
+        assertEquals("*/*", send.type)
+        assertEquals(
+            expected,
+            send.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java),
+        )
+        val clip = checkNotNull(send.clipData)
+        assertEquals(expected, List(clip.itemCount) { clip.getItemAt(it).uri })
+        // One grant flag covers the MediaStore uris and the provider uris alike.
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `vault items only keep the family wildcard rules`() {
+        assertEquals(
+            "image/png",
+            shareMediaIntent(
+                listOf(sharedVault, sharedVault.copy(uri = "content://x/y/z")),
+            ).target().type,
+        )
+        assertEquals(
+            "*/*",
+            shareMediaIntent(listOf(sharedVault, sharedVaultVideo)).target().type,
+        )
+    }
+
     @Test
     fun `the Sharesheet helper reports a vault uri as failed and starts nothing`() {
         val vault = ShareItem("veil-vault://items/-3", "image/jpeg")

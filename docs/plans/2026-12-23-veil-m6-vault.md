@@ -761,3 +761,109 @@ button). D6 agreed (one low-importance notification, no permission request). Ori
   restored file 9001 sits next to the hidden, still existing original 3. That is the documented legitimate twin (a restore started
   while the original is unreachable); only the model's bookkeeping skipped untracked photos. The helper now asks the row's own
   tags and marks the twin. Local revert undone; the 150 seeds pass.
+
+## Amendments (Phase E, Task 19, 2027-01-02)
+- **Built (`:data`):** `ShareGrantStore` (in-memory, `SecureRandom` 128-bit tokens as 22 base64url chars, 10 min from creation and never
+  extended by a lookup, injectable `Clock`, cap 2000 with expired-first then oldest eviction, synchronized, `revoke(itemIds)`,
+  `revokeTokens`, `clear`; nothing persisted, so a process death wipes it). `RoomVaultShareGrants` (`VaultShareGrants`, what the UI
+  calls): needs the `VaultGate` open at the start AND before every item, reads the real name / MIME / plain size through the gated-by-
+  construction `VaultContentSource.meta`, stores the sanitised name, returns `Granted(items)` in request order (ordinary ids and repeats
+  dropped), `Locked` or `Failed`; ALL OR NOTHING: any failure revokes the tokens already issued. `TokenGatedVaultShareSource`
+  (`VaultShareSource`, what the provider calls): `info(token)` / `open(token)`, every failure (unknown, malformed, expired, item gone, corrupt,
+  keys lost) is the same `FileNotFoundException("No such share")`; it does NOT look at the gate (grant survives the Sharesheet relocking
+  Veil). SECURITY BOUNDARY: `VaultContentSource` stays `internal` to `:data`; only these two classes hold it; the provider sees
+  `VaultShareSource` (token in, channel out) and the UI sees `VaultShareGrants` (gate checked, no reads). `VaultShareEndpoint` (provider logic
+  without the ContentProvider shell, testable): `query` answers `DISPLAY_NAME` + `SIZE` (null for a dead token), `type`, `open(uri, "r")`
+  only (any other mode, including `rw`, `rt`, is refused before the token is looked at), uri must be exactly `/<token>/<name>`.
+  `ChannelProxyCallback` over the decrypting channel: `onGetSize`, `onRead` fills the whole request except at EOF (offset >= size answers 0),
+  `onRelease` closes the channel (idempotent), failures are EIO/EINVAL `ErrnoException` with no message. `StorageManagerProxyOpener`:
+  `openProxyFileDescriptor(MODE_READ_ONLY, callback, handler)` on ONE lazily created `HandlerThread` ("veil-share-proxy") shared by all
+  descriptors. `VaultShareProvider` (`exported=false`, `grantUriPermissions=true`, authority `com.syes.mgalery.vaultshare`, declared in the
+  app manifest, class in `:data`) reaches the endpoint through a Hilt `EntryPoint` (fails closed with FileNotFoundException / null before
+  Hilt is up); `insert/update/delete` throw `UnsupportedOperationException`. `sanitizeShareName`: separators and control chars become `_`,
+  blanks trimmed, dots-only/empty becomes `item`, >120 chars cut in the middle keeping the extension. `RoomVaultRepository.deleteItems`
+  revokes the grants of every item it deleted (Task 18 interaction; even without that, an open after deletion is a clean not found).
+- **Built (`:domain`/`:data` for Keys):** `MediaRepository.privateShareItemsOf(ids)` + `GetPrivateShareItems` + `MediaDao.privateShareRows`
+  (shown rows with a private tag, revealed or not; vault rows always have one). Needed because Keys' browse is inclusive while
+  `GetShareItems` applies the revealed set (it would drop every private item in Keys).
+- **Built (`:app`):** `VaultSharing` (`@Singleton`): `needsConfirmation(ids)` / `confirm()` (the once-per-session flag) and
+  `prepare(items)`, which swaps `veil-vault://items/<id>` items for granted provider URIs and the real MIME type, in place, and leaves every
+  other item alone (no grant call at all for an ordinary selection). `VaultShareDialog` ("Sharing sends a decrypted copy to the other app.
+  Veil can't protect it after that." Share / Cancel, strings in `strings.xml`). Grid, Viewer and the Keys browser (NEW Share icon in its
+  selection bar) use the same three steps: ask once if the selection has a vault id, `prepare`, emit `Effect.Share` (or
+  `TrashMessage.ShareLocked` / `ShareFailed`). Mixed selections go out as ONE `ACTION_SEND_MULTIPLE` (`ACTION_SEND` for one) with the
+  unchanged MIME rules and `FLAG_GRANT_READ_URI_PERMISSION` + ClipData covering MediaStore and provider URIs alike. `shareMediaIntent` still
+  refuses a raw `veil-vault://` URI (defence in depth; the mapping happens in `VaultSharing`, not inside the intent builder).
+  `TrashMessage.NotAvailableForPrivate` and its string are removed (nothing refuses Share any more). The `mediaItem(isVault = true)` fixture now
+  carries a `veil-vault://items/<id>` uri like the real index.
+- **Decisions:** (1) SESSION = the process. A lock or relock does NOT reset the question: opening the Sharesheet relocks Veil (spec 3.4), so
+  resetting on lock would ask again on every share. Dismissing the dialog leaves it unanswered (it asks again next time); an open dialog is
+  closed when Veil locks (grid). (2) Share needs the gate open at share start; Keys session counts as open (same `VaultAccess`). Locked:
+  message "Unlock to share private items", nothing granted. (3) All or nothing: one unreadable item fails the whole share with
+  "Couldn't prepare the private items to share" rather than silently sharing fewer items. (4) The selection is cleared when the share starts
+  (double-tap protection, as before); it stays while the question is open and when the selection exceeds `MAX_SHARE_COUNT` (no grants are
+  created for a share that will be refused). (5) A grant is per item per share: sharing the same item twice gives two tokens. (6) Revocation on
+  delete is in the repository, not the UI. (7) No file is created anywhere for a share: the provider reads the decrypting channel on demand.
+- **Tests:** JVM `:domain` 134 (+2), `:data` 702 (+`ShareGrantStoreTest` 12, `VaultShareNamesTest` 6, `VaultShareFlowTest` 24, +1 DAO), `:app` 499
+  (`VaultSharingTest` 9, Grid 54, Viewer 27, Keys browser 22, `ShareMediaTest` 21 incl. provider-uri and mixed intents); all green.
+  `VaultShareFlowTest` runs the REAL `VaultCipher` over a temp dir: bytes, size, random-offset reads, EOF, gate-closed-after-grant reads,
+  no-grant + closed gate reads nothing, expired = unknown = malformed (identical messages), item file gone, delete revokes, rollback when the
+  gate closes half way / an item fails / keys are missing, write modes refused, release closes the channel once, a proxy failure closes the
+  channel, marker scan of tmp/cache/files/noBackup finds nothing. Instrumented `VaultShareRealTest` (emulator-5554, real
+  `openProxyFileDescriptor` through `ContentResolver.openFileDescriptor`): 7 of 7 passed (whole read = original bytes, `fstat` size, seeks in
+  a `FileInputStream` and `Os.lseek` SEEK_SET/SEEK_END, EOF read, query name/size, getType, `w/rw/rwt/wt/wa` refused with nothing opened, unknown
+  token, grant survives a closed gate while a new grant is `Locked`, closing the descriptor closes every channel, and no marker / real name /
+  EXIF string anywhere under dataDir + external app dirs with the database open and closed). The test APK registers the real provider under
+  `com.syes.mgalery.data.test.vaultshare` (the app's authority would clash with an installed Veil) and wires it through
+  `VaultShareProvider.testEndpoint`.
+- **Not green, not caused by Task 19:** the full instrumented suite shows 4 failures in `VaultCycleRealTest` (`aCancellationRightAfterTheMoveOutFinishKeepsTheRestoredFile`,
+  `aTamperedVaultFileFailsTheRestoreCleanly`, `aLargeFileStreamsThroughTheWholeStack`, `aPublishedButUnfinishedRestoreLeavesExactlyOneRestoredRow`): their
+  `moveIn` helper moves in an item WITHOUT a private tag and `secure()` then does `checkNotNull(originals.request())`, which is null since the Task 17 review
+  fix (`verdictOf` answers Wait for an ENCRYPTED item without a private tag). The tests were not updated then; left alone here.
+- **Limitations:** (1) one shared `HandlerThread` serialises the reads of all open descriptors (a receiver stuck mid-read delays the others). (2)
+  A receiving app may keep a descriptor or copy the bytes for as long as it likes: the 10-minute token only limits NEW opens; an app that
+  re-opens the URI after 10 minutes gets a not found (some apps, e.g. a retried upload, will fail). (3) The URI (with the real file name) is
+  visible to the receiving app and to the system's URI-permission table (memory); it is not persisted, but `dumpsys` on a debuggable/rooted
+  device shows it. (4) The name in the URI is the real name: anything the receiver logs or uploads carries it (by design, spec 5.7). (5) No
+  grant is created for more than 500 items (the cap of the intent). (6) A MediaStore item whose index row is not yet synced is not shared by
+  Keys (`privateShareRows` is index based). (7) No UI test of the dialog (ViewModel state is tested; the composables are previews).
+- **Task 25 (real phone) must check:** share a vault photo and a vault video to Gmail, WhatsApp, Google Drive/Photos and "Save to Files"
+  and confirm each reads through the proxy descriptor (size, name, type shown correctly); a video upload that seeks (Drive/YouTube style);
+  a large (>500 MB) video from the vault (read throughput, no ANR, no growth of `cache`/`files`); sharing a mixed selection of 3 vault +
+  3 ordinary items in ONE Sharesheet; sharing after the Sharesheet relocked Veil (grant still works, Veil shows the lock screen); the
+  token expiring (open after 10 min fails cleanly, the app shows its own error); the dialog appears once per process and again after
+  force-stop; Keys share from its own task; TalkBack reads the dialog and the Share action of the Keys selection bar; `run-as` listing of
+  `cache`/`files` after a share shows nothing new.
+
+### Task 19 review fixes (2027-01-02)
+- **Instrumented suite green (A):** `VaultCycleRealTest` now creates ONE private tag per test (`privateTagId`, lazy), assigns it in the `moveIn`
+  helper and in the large-file test before `enqueueMoveIn`, and removes it (`unprivate(vaultId)`) before `enqueueMoveOut` in the restore tests (a
+  restore of an item that still has a private tag is `ReSecured`, by design). The other androidTest files (`VaultPlaintextAuditRealTest`,
+  `VaultShareRealTest`) already tagged; `VaultStackTest`, `OriginalIoRealTest`, `MediaStoreWriterRealTest` do no move-ins. Full `:data:connectedDebugAndroidTest`
+  on emulator-5554 (which on this run was the AVD `Pixel_9a_73`, 17): result XML 35 tests, 0 failures (`VaultCycleRealTest` 9, `VaultShareRealTest` 7,
+  audit 3, stack 4, keystore 5, writer 5, original io 2).
+- **1. Bounded open channels:** `TokenGatedVaultShareSource` allows 8 open channels per token and 64 overall; beyond that `open` is the same
+  `FileNotFoundException("No such share")`. The slot is taken before the open, released when the channel is closed (`CountedChannel`, exactly once;
+  the descriptor's `onRelease` closes it) and when the open itself fails. Tests: per-token cap, global cap, failed opens keep no slot, release frees
+  the slot also after a failed proxy.
+- **2. Over the cap with vault items:** Grid and Keys browser never hand a raw `veil-vault://` uri to the intent: past `MAX_SHARE_COUNT` (checked on the
+  ids and again on the items after `getShareItems`) a selection that contains vault items answers `TrashMessage.ShareTooMany` (the existing "too many"
+  plural); an ordinary selection still goes to the Route, which refuses it as before. No grant is made; the selection stays. Tests in both view models.
+- **3. Names:** `sanitizeShareName` also replaces format characters (`Character.FORMAT`: bidi overrides/isolates, U+200E/F, zero-width, BOM) and the
+  line/paragraph separators with `_`; a cut never leaves a lone high surrogate. Tests.
+- **4. No test hook in production:** `VaultShareProvider` is `open` with `protected open fun endpoint()`; the androidTest `TestVaultShareProvider`
+  overrides it and is the class registered (test authority) in the androidTest manifest.
+- **5. Monotonic expiry:** `ShareGrantStore` takes a `() -> Long` time source; production is `SystemClock::elapsedRealtime` (`@Inject constructor()`,
+  no wall clock, no Hilt `Clock`); tests pass `MutableClock::millis`.
+- **6. Selection restored:** when the share did not happen, the selection is given back (unless the user started a new one meanwhile): `Failed` in
+  Grid and Keys, `Locked` in Keys. DECISION: in the Grid a `Locked` answer is NOT restored while Veil's lock state is LOCKED (a selection of private
+  items must not outlive the lock); if Veil is unlocked it is restored. Viewer has no selection (nothing to restore). Tests for all three cases.
+- **8.** `RoomVaultRepository`'s `shares` parameter is required (`@Inject` gets THE singleton store); the 4-argument internal test constructor builds its own
+  store, and the two tests that used the 5-argument form pass one.
+- **Cross-UID check (emulator-5554, done):** with a freshly installed debug build, `adb shell content query --uri content://com.syes.mgalery.vaultshare/x`
+  (shell UID 2000) fails with `java.lang.SecurityException: Permission Denial: opening provider com.syes.mgalery.data.vault.VaultShareProvider from (null)
+  (pid=..., uid=2000) that is not exported from UID 10236`. The debug build was uninstalled afterwards.
+- **Task 25 checklist, add:** repeat `adb shell content query --uri content://com.syes.mgalery.vaultshare/x` on the real phone (it must throw
+  SecurityException; in-process tests cannot cover cross-UID enforcement). Skipped on purpose: review item 7.
+- **Results:** `:domain` 134, `:data` 709 (`ShareGrantStoreTest` 12, `VaultShareNamesTest` 9, `VaultShareFlowTest` 28), `:app` 503 (Grid 57, Keys browser 23);
+  all green; `assembleDebug`, `:data:compileDebugAndroidTestKotlin` and ktlintCheck (3 modules) clean.

@@ -22,6 +22,11 @@ object GridContract {
          * bin, no Undo); an ordinary-only delete needs no confirmation.
          */
         val confirmDelete: DeleteConfirm? = null,
+        /**
+         * Set while the user is asked, once per session, whether vault items may leave Veil through
+         * the Sharesheet as a decrypted copy.
+         */
+        val confirmShare: Boolean = false,
     ) : UiState {
         val selecting: Boolean get() = selection.isNotEmpty()
     }
@@ -47,6 +52,10 @@ object GridContract {
         /** The confirmation of a delete that includes vault items was accepted / dismissed. */
         data object DeleteConfirmed : Intent
         data object DeleteDismissed : Intent
+
+        /** The first-share-of-the-session question was accepted / dismissed. */
+        data object ShareConfirmed : Intent
+        data object ShareDismissed : Intent
 
         /** The system consent dialog (or MANAGE_MEDIA) answered. */
         data class ConsentResult(val granted: Boolean) : Intent

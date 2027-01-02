@@ -17,7 +17,12 @@ fun mediaItem(
     val video = type == MediaType.Video
     return MediaItem(
         id = id,
-        uri = "content://media/external_primary/${if (video) "video" else "images"}/media/$id",
+        // Vault rows carry the private scheme, as in the real index.
+        uri = if (isVault) {
+            "veil-vault://items/$id"
+        } else {
+            "content://media/external_primary/${if (video) "video" else "images"}/media/$id"
+        },
         name = if (video) "VID_$id.mp4" else "IMG_$id.jpg",
         takenAt = takenAt,
         size = 1_000,

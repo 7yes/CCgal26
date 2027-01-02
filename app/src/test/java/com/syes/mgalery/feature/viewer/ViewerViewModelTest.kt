@@ -4,6 +4,8 @@ import androidx.paging.testing.asSnapshot
 import app.cash.turbine.test
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharing
+import com.syes.mgalery.data.vault.VaultShareResult
 import com.syes.mgalery.domain.model.ConsentKind
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaType
@@ -21,6 +23,7 @@ import com.syes.mgalery.domain.usecase.media.ToggleFavorite
 import com.syes.mgalery.domain.usecase.vault.DeleteVaultItems
 import com.syes.mgalery.feature.viewer.ViewerContract.Effect
 import com.syes.mgalery.feature.viewer.ViewerContract.Intent
+import com.syes.mgalery.testing.FakeVaultShareGrants
 import com.syes.mgalery.testing.MainDispatcherRule
 import com.syes.mgalery.testing.trashActions
 import kotlinx.coroutines.flow.take
@@ -46,6 +49,8 @@ class ViewerViewModelTest {
 
     private val trash = FakeTrashRepository()
     private val vault = FakeVaultRepository()
+    private val shareGrants = FakeVaultShareGrants()
+    private val vaultSharing = VaultSharing(shareGrants)
 
     private fun viewModel(mediaId: Long, type: MediaTypeFilter = MediaTypeFilter.All) =
         ViewerViewModel(
@@ -57,6 +62,7 @@ class ViewerViewModelTest {
             ToggleFavorite(media),
             trashActions(trash),
             VaultDeleter(DeleteVaultItems(vault)),
+            vaultSharing,
         )
 
     @Test
@@ -178,15 +184,110 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `share of a vault item is refused with a message`() = runTest {
-        val vault = mediaItem(-1, isVault = true)
-        media.items.value = listOf(vault)
+    fun `share of a vault item asks first and grants nothing yet`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
         val viewModel = viewModel(-1)
         viewModel.effects.test {
-            viewModel.onIntent(Intent.ShareClicked(vault))
-            assertEquals(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate), awaitItem())
+            viewModel.onIntent(Intent.ShareClicked(vaultItem))
             expectNoEvents()
         }
+
+        assertEquals(
+            ShareItem(vaultItem.uri, vaultItem.mimeType),
+            viewModel.state.value.confirmShare,
+        )
+        assertTrue(shareGrants.calls.isEmpty())
+    }
+
+    @Test
+    fun `confirming shares the vault item through the provider`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.ShareClicked(vaultItem))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultShareConfirmed)
+            assertEquals(
+                Effect.Share(listOf(ShareItem(FakeVaultShareGrants.uriOf(-1), "image/png"))),
+                awaitItem(),
+            )
+        }
+
+        assertEquals(listOf(listOf(-1L)), shareGrants.calls)
+        assertEquals(null, viewModel.state.value.confirmShare)
+    }
+
+    @Test
+    fun `after the first yes a vault item shares at once`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
+        val viewModel = viewModel(-1)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareClicked(vaultItem))
+            viewModel.onIntent(Intent.VaultShareConfirmed)
+            assertTrue(awaitItem() is Effect.Share)
+
+            viewModel.onIntent(Intent.ShareClicked(vaultItem))
+            assertTrue(awaitItem() is Effect.Share)
+        }
+        assertEquals(null, viewModel.state.value.confirmShare)
+    }
+
+    @Test
+    fun `dismissing the question shares nothing`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.ShareClicked(vaultItem))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultShareDismissed)
+            expectNoEvents()
+        }
+
+        assertEquals(null, viewModel.state.value.confirmShare)
+        assertTrue(shareGrants.calls.isEmpty())
+    }
+
+    @Test
+    fun `a locked vault says so instead of sharing`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
+        shareGrants.result = VaultShareResult.Locked
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.ShareClicked(vaultItem))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareLocked), awaitItem())
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `an unreadable vault item says so instead of sharing`() = runTest {
+        val vaultItem = mediaItem(-1, isVault = true)
+        media.items.value = listOf(vaultItem)
+        shareGrants.result = VaultShareResult.Failed
+        val viewModel = viewModel(-1)
+        viewModel.onIntent(Intent.ShareClicked(vaultItem))
+
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.VaultShareConfirmed)
+            assertEquals(Effect.ShowMessage(TrashMessage.ShareFailed), awaitItem())
+        }
+    }
+
+    @Test
+    fun `an ordinary picture never asks and never touches the vault`() = runTest {
+        val viewModel = viewModel(2)
+        viewModel.effects.test {
+            viewModel.onIntent(Intent.ShareClicked(media.items.value[1]))
+            assertTrue(awaitItem() is Effect.Share)
+        }
+        assertTrue(shareGrants.calls.isEmpty())
     }
 
     @Test

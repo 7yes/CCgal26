@@ -7,6 +7,8 @@ import com.syes.mgalery.core.mvi.MviViewModel
 import com.syes.mgalery.core.trash.TrashActions
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.VaultDeleter
+import com.syes.mgalery.core.vault.VaultSharePreparation
+import com.syes.mgalery.core.vault.VaultSharing
 import com.syes.mgalery.domain.model.ConsentRequest
 import com.syes.mgalery.domain.model.MediaFilter
 import com.syes.mgalery.domain.model.MediaItem
@@ -40,6 +42,7 @@ class ViewerViewModel @AssistedInject constructor(
     private val toggleFavorite: ToggleFavorite,
     private val trashActions: TrashActions,
     private val vaultDeleter: VaultDeleter,
+    private val vaultSharing: VaultSharing,
 ) : MviViewModel<State, Intent, Effect>(State()) {
 
     /** Same order as the grid; the first page loads around the opened picture. */
@@ -65,11 +68,27 @@ class ViewerViewModel @AssistedInject constructor(
             is Intent.ToggleFavorite ->
                 viewModelScope.launch { toggleFavorite(listOf(intent.media.id)) }
 
-            // Vault items are shared through plan Task 19; until then nothing reaches MediaStore.
-            is Intent.ShareClicked -> if (intent.media.isVault) {
-                emit(Effect.ShowMessage(TrashMessage.NotAvailableForPrivate))
-            } else {
-                emit(Effect.Share(listOf(ShareItem(intent.media.uri, intent.media.mimeType))))
+            // A vault item gets a share-provider URI now (after the once-per-session question);
+            // an ordinary one is shared by its MediaStore URI as before.
+            is Intent.ShareClicked -> {
+                val item = ShareItem(intent.media.uri, intent.media.mimeType)
+                if (!intent.media.isVault) {
+                    emit(Effect.Share(listOf(item)))
+                } else if (vaultSharing.needsConfirmation(listOf(intent.media.id))) {
+                    reduce { copy(confirmShare = item) }
+                } else {
+                    shareVaultItem(item)
+                }
+            }
+
+            Intent.VaultShareDismissed -> reduce { copy(confirmShare = null) }
+
+            Intent.VaultShareConfirmed -> {
+                // Cleared first, so a double tap shares once.
+                val item = currentState.confirmShare ?: return
+                vaultSharing.confirm()
+                reduce { copy(confirmShare = null) }
+                shareVaultItem(item)
             }
 
             is Intent.TagsClicked -> emit(Effect.OpenTags(intent.media.id))
@@ -103,6 +122,16 @@ class ViewerViewModel @AssistedInject constructor(
             is Intent.UndoTrash -> launchConsent { trashActions.restore(intent.mediaIds) }
 
             Intent.ListEmptied -> emit(Effect.Close)
+        }
+    }
+
+    private fun shareVaultItem(item: ShareItem) {
+        viewModelScope.launch {
+            when (val prepared = vaultSharing.prepare(listOf(item))) {
+                is VaultSharePreparation.Ready -> emit(Effect.Share(prepared.items))
+                VaultSharePreparation.Locked -> emit(Effect.ShowMessage(TrashMessage.ShareLocked))
+                VaultSharePreparation.Failed -> emit(Effect.ShowMessage(TrashMessage.ShareFailed))
+            }
         }
     }
 

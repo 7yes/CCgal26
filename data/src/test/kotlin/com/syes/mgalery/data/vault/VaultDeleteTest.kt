@@ -54,6 +54,7 @@ class VaultDeleteTest {
             FakeVaultMoveScheduler(),
             h.originals,
             VaultGate { gateOpen },
+            ShareGrantStore(),
         )
     }
 

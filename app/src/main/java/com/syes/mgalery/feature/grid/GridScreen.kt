@@ -49,6 +49,7 @@ import com.syes.mgalery.core.paging.isLoadedEmpty
 import com.syes.mgalery.core.share.rememberMediaSharer
 import com.syes.mgalery.core.trash.rememberTrashMessages
 import com.syes.mgalery.core.vault.VaultDeleteDialog
+import com.syes.mgalery.core.vault.VaultShareDialog
 import com.syes.mgalery.designsystem.component.EmptyState
 import com.syes.mgalery.designsystem.component.SelectionTopBar
 import com.syes.mgalery.designsystem.theme.VeilTheme
@@ -221,6 +222,12 @@ fun GridScreen(
             confirm = confirm,
             onConfirm = { onIntent(Intent.DeleteConfirmed) },
             onDismiss = { onIntent(Intent.DeleteDismissed) },
+        )
+    }
+    if (state.confirmShare) {
+        VaultShareDialog(
+            onConfirm = { onIntent(Intent.ShareConfirmed) },
+            onDismiss = { onIntent(Intent.ShareDismissed) },
         )
     }
 }

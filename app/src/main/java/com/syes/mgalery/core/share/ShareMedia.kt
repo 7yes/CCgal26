@@ -58,9 +58,10 @@ private fun ShareItem.exactMimeType(): String {
 /** The system Sharesheet for one or many pictures and videos (spec §6.6). */
 fun shareMediaIntent(items: List<ShareItem>): Intent {
     require(items.isNotEmpty()) { "Nothing to share" }
-    // Defence in depth: a vault uri only the app can open must never reach ACTION_SEND, even if a
-    // caller forgets the ViewModel guard. Plan Task 19 replaces this with token-granted provider
-    // uris (VaultShareProvider); the message names no item.
+    // Defence in depth: a raw `veil-vault://` uri only Veil can open must never reach ACTION_SEND.
+    // Vault items reach this function already mapped to token-granted provider uris by
+    // `VaultSharing.prepare` (plan Task 19); if a caller forgets, this refuses. The message names
+    // no item.
     require(items.none { isVaultUri(it.uri) }) { "Private items cannot be shared this way" }
     val uris = items.map { it.uri.toUri() }
     val send = if (uris.size == 1) {

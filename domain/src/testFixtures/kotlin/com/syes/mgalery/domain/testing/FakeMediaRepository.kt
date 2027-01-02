@@ -77,6 +77,10 @@ class FakeMediaRepository : MediaRepository {
         items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }
             .map { ShareItem(it.uri, it.mimeType) }
 
+    override suspend fun privateShareItemsOf(mediaIds: List<Long>): List<ShareItem> =
+        items.value.filter { it.id in mediaIds && (it.isVault || it.privateTags().isNotEmpty()) }
+            .map { ShareItem(it.uri, it.mimeType) }
+
     override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
         items.value.filter { it.id in mediaIds && it.shows(MediaFilter.All, revealed) }
             .mapTo(HashSet()) { it.id }

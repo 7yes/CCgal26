@@ -169,6 +169,13 @@ class RoomMediaRepository @Inject constructor(
     override suspend fun shareItemsOf(mediaIds: List<Long>, revealed: Set<Long>): List<ShareItem> =
         dao.visibleShareRows(mediaIds, revealed.toList()).map { ShareItem(it.uri, it.mimeType) }
 
+    override suspend fun privateShareItemsOf(mediaIds: List<Long>): List<ShareItem> =
+        if (mediaIds.isEmpty()) {
+            emptyList()
+        } else {
+            dao.privateShareRows(mediaIds).map { ShareItem(it.uri, it.mimeType) }
+        }
+
     // Same parameter bound as shareItemsOf.
     override suspend fun visibleIds(mediaIds: List<Long>, revealed: Set<Long>): Set<Long> =
         if (mediaIds.isEmpty()) emptySet() else dao.visibleIds(mediaIds, revealed.toList()).toSet()

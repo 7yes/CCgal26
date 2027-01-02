@@ -43,14 +43,20 @@ import com.syes.mgalery.data.vault.NoOpMoveOutProbe
 import com.syes.mgalery.data.vault.NoOpMoveProbe
 import com.syes.mgalery.data.vault.OriginalDetails
 import com.syes.mgalery.data.vault.OriginalReader
+import com.syes.mgalery.data.vault.ProxyFileOpener
 import com.syes.mgalery.data.vault.RoomVaultContentReader
 import com.syes.mgalery.data.vault.RoomVaultRepository
+import com.syes.mgalery.data.vault.RoomVaultShareGrants
 import com.syes.mgalery.data.vault.RoomVaultSweeper
+import com.syes.mgalery.data.vault.StorageManagerProxyOpener
 import com.syes.mgalery.data.vault.ThumbnailMaker
+import com.syes.mgalery.data.vault.TokenGatedVaultShareSource
 import com.syes.mgalery.data.vault.VaultContentReader
 import com.syes.mgalery.data.vault.VaultKeyProvider
 import com.syes.mgalery.data.vault.VaultMoveScheduler
 import com.syes.mgalery.data.vault.VaultReconciler
+import com.syes.mgalery.data.vault.VaultShareGrants
+import com.syes.mgalery.data.vault.VaultShareSource
 import com.syes.mgalery.data.vault.VaultSweeper
 import com.syes.mgalery.data.vault.WorkManagerVaultMoveScheduler
 import com.syes.mgalery.domain.repository.AutoEmptyRepository
@@ -172,6 +178,15 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindVaultContentReader(impl: RoomVaultContentReader): VaultContentReader
+
+    @Binds
+    abstract fun bindVaultShareGrants(impl: RoomVaultShareGrants): VaultShareGrants
+
+    @Binds
+    abstract fun bindVaultShareSource(impl: TokenGatedVaultShareSource): VaultShareSource
+
+    @Binds
+    abstract fun bindProxyFileOpener(impl: StorageManagerProxyOpener): ProxyFileOpener
 
     @Binds
     abstract fun bindVaultSweeper(impl: RoomVaultSweeper): VaultSweeper

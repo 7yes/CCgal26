@@ -140,7 +140,10 @@
         <item quantity="other">%d items deleted forever</item>
     </plurals>
     <string name="trash_cancelled">Cancelled</string>
-    <string name="private_item_not_available_yet">Not available for private items yet</string>
+    <string name="vault_share_title">Share private items?</string>
+    <string name="vault_share_body">Sharing sends a decrypted copy to the other app. Veil can\'t protect it after that.</string>
+    <string name="vault_share_locked">Unlock to share private items</string>
+    <string name="vault_share_failed">Couldn\'t prepare the private items to share</string>
     <plurals name="vault_finish_securing_message">
         <item quantity="one">%d private item is still readable by other apps</item>
         <item quantity="other">%d private items are still readable by other apps</item>

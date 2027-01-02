@@ -6,6 +6,7 @@ import com.syes.mgalery.core.mvi.UiState
 import com.syes.mgalery.core.trash.TrashMessage
 import com.syes.mgalery.core.vault.DeleteConfirm
 import com.syes.mgalery.domain.model.ConsentRequest
+import com.syes.mgalery.domain.model.ShareItem
 import com.syes.mgalery.domain.model.Tag
 import com.syes.mgalery.domain.policy.GridColumns
 
@@ -25,6 +26,8 @@ object PrivateBrowserContract {
          * bin, no Undo); an ordinary-only delete needs no confirmation.
          */
         val confirmDelete: DeleteConfirm? = null,
+        /** Set while the once-per-session "decrypted copy" question is open. */
+        val confirmShare: Boolean = false,
     ) : UiState {
         val selecting: Boolean get() = selection.isNotEmpty()
     }
@@ -44,6 +47,11 @@ object PrivateBrowserContract {
         /** The confirmation of a delete that includes vault items was accepted / dismissed. */
         data object DeleteConfirmed : Intent
         data object DeleteDismissed : Intent
+        data object ShareSelected : Intent
+
+        /** The first-share-of-the-session question was accepted / dismissed. */
+        data object ShareConfirmed : Intent
+        data object ShareDismissed : Intent
 
         /** The system consent dialog (or MANAGE_MEDIA) answered. */
         data class ConsentResult(val granted: Boolean) : Intent
@@ -54,6 +62,7 @@ object PrivateBrowserContract {
         /** Opens the viewer over the photos of [tagId] (null = All private). */
         data class OpenViewer(val tagId: Long?, val mediaId: Long) : Effect
         data class LaunchConsent(val request: ConsentRequest) : Effect
+        data class Share(val items: List<ShareItem>) : Effect
         data class ShowMessage(val message: TrashMessage) : Effect
     }
 }

@@ -109,6 +109,12 @@ class GetShareItems @Inject constructor(
         }
 }
 
+/** What Veil Keys' browser shares: private items (tagged or in the vault), revealed or not. */
+class GetPrivateShareItems @Inject constructor(private val repository: MediaRepository) {
+    suspend operator fun invoke(mediaIds: Collection<Long>): List<ShareItem> =
+        if (mediaIds.isEmpty()) emptyList() else repository.privateShareItemsOf(mediaIds.toList())
+}
+
 class FilterVisible @Inject constructor(
     private val repository: MediaRepository,
     private val revealedTags: ObserveRevealedTags,
