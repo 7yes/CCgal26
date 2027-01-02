@@ -2,7 +2,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 14+ partial access ("Select photos"). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- GPS in the Details sheet (EXIF of the original file). -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Unlocking Veil and opening Veil Keys (BiometricPrompt, device credential fallback). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Trash / delete without a dialog per batch (granted by the user in Settings). -->
+    <uses-permission
+        android:name="android.permission.MANAGE_MEDIA"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- The vault worker moves items into the encrypted vault in a dataSync foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Declared only so the user can enable the progress notification in Settings; Veil never asks. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
+        android:name=".VeilApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -10,19 +30,63 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MGalery">
+        android:theme="@style/Theme.Veil">
+
+        <!-- Veil: the gallery. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/app_name"
-            android:theme="@style/Theme.MGalery"
+            android:theme="@style/Theme.Veil.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Veil Keys: second launcher entry with its own icon, label and task (separate Recents card). -->
+        <activity
+            android:name=".keys.KeysActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_keys_launcher"
+            android:label="@string/keys_app_name"
+            android:roundIcon="@mipmap/ic_keys_launcher_round"
+            android:taskAffinity="com.syes.mgalery.keys"
+            android:theme="@style/Theme.VeilKeys.Starting">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            Share URIs of vault items (plan 5.7): read only, served from memory-backed decryption,
+            unguessable short-lived tokens. Not exported: only the app the user picks in the
+            Sharesheet gets a per-URI grant (FLAG_GRANT_READ_URI_PERMISSION).
+        -->
+        <provider
+            android:name="com.syes.mgalery.data.vault.VaultShareProvider"
+            android:authorities="com.syes.mgalery.vaultshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- WorkManager's foreground service, typed for the vault worker. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- WorkManager starts on demand with Hilt's worker factory (VeilApp.workManagerConfiguration). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>

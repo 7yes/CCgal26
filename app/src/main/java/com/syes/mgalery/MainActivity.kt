@@ -1,47 +1,61 @@
 package com.syes.mgalery
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.syes.mgalery.ui.theme.MGaleryTheme
+import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import com.syes.mgalery.core.media.LocalVaultPlayback
+import com.syes.mgalery.core.media.VaultPlayback
+import com.syes.mgalery.core.privacy.LocalHidePrivate
+import com.syes.mgalery.core.privacy.LocalOnLeavingApp
+import com.syes.mgalery.core.ui.setVeilContent
+import com.syes.mgalery.domain.model.LockState
+import com.syes.mgalery.navigation.VeilNavigation
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
-class MainActivity : ComponentActivity() {
+/** Veil gallery entry point. `FragmentActivity` because BiometricPrompt requires it. */
+@AndroidEntryPoint
+class MainActivity : FragmentActivity() {
+
+    private val shellViewModel: AppShellViewModel by viewModels()
+
+    @Inject
+    lateinit var vaultPlayback: VaultPlayback
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MGaleryTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+        splash.setKeepOnScreenCondition { shellViewModel.settings.value == null }
+        setVeilContent(shellViewModel) { settings ->
+            // Not lifecycle-aware on purpose: the lock taken in onStop must reach the content
+            // before the first frame after coming back.
+            val lock by shellViewModel.lockState.collectAsState()
+            val onLeaving = remember { { shellViewModel.lockVeil() } }
+            CompositionLocalProvider(
+                LocalHidePrivate provides (lock == LockState.LOCKED),
+                LocalOnLeavingApp provides onLeaving,
+                LocalVaultPlayback provides vaultPlayback,
+            ) {
+                VeilNavigation(
+                    onboardingDone = settings.onboardingDone,
+                    messages = shellViewModel.messages,
+                )
             }
         }
     }
-}
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    MGaleryTheme {
-        Greeting("Android")
+    /**
+     * Spec §3.4: Veil relocks whenever it leaves the foreground, but not for a rotation. Veil's
+     * MediaStore consent dialogs are translucent: they only pause Veil, so they never land here
+     * (checked on the device in M2). If one ever did, Veil would lock — the safe failure.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) shellViewModel.lockVeil()
     }
 }
